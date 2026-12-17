@@ -1,6 +1,7 @@
 ﻿@page "/customers"
 @rendermode InteractiveServer
 @using EcoLoopData
+@inject IJSRuntime JS
 
 <h3>Customer Management</h3>
 
@@ -14,22 +15,26 @@
     <h5>@(editingId == null ? "Add New Customer" : $"Edit Customer (ID: {editingId})")</h5>
     <div class="row g-2">
         <div class="col-md-3">
-            <input class="form-control" placeholder="First Name" @bind="formModel.FirstName" />
+            <label class="form-label mb-1">First Name</label>
+            <input class="form-control" @bind="formModel.FirstName" />
         </div>
         <div class="col-md-3">
-            <input class="form-control" placeholder="Last Name" @bind="formModel.LastName" />
+            <label class="form-label mb-1">Last Name</label>
+            <input class="form-control" @bind="formModel.LastName" />
         </div>
         <div class="col-md-3">
-            <input class="form-control" placeholder="Email" @bind="formModel.Email" />
+            <label class="form-label mb-1">Email</label>
+            <input class="form-control" @bind="formModel.Email" />
         </div>
         <div class="col-md-3">
-            <input class="form-control" placeholder="Phone" @bind="formModel.Phone" />
+            <label class="form-label mb-1">Phone</label>
+            <input class="form-control" @bind="formModel.Phone" />
         </div>
-        <div class="col-md-3">
-            <input type="number" step="0.01" class="form-control" placeholder="Deposit Balance" @bind="formModel.DepositBalance" />
+        <div class="col-md-9 small text-muted align-self-center">
+            The deposit balance is not typed here. It is calculated by the database from the customer's deposit transactions.
         </div>
-        <div class="col-md-9 d-flex gap-2">
-            <button class="btn btn-primary" @onclick="Save">
+        <div class="col-md-3 d-flex gap-2">
+            <button class="btn btn-primary w-100" @onclick="Save">
                 @(editingId == null ? "Add" : "Update")
             </button>
             @if (editingId != null)
@@ -55,7 +60,7 @@
             <th>Full Name</th>
             <th>Email</th>
             <th>Phone</th>
-            <th>Balance</th>
+            <th>Balance (TL)</th>
             <th>Registration Date</th>
             <th>Actions</th>
         </tr>
@@ -72,7 +77,7 @@
                 <td>@c.RegistrationDate.ToString("dd.MM.yyyy")</td>
                 <td>
                     <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(c)">Edit</button>
-                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(c.CustomerID)">Delete</button>
+                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(c)">Delete</button>
                 </td>
             </tr>
         }
@@ -103,7 +108,7 @@
             {
                 var term = searchText.Trim();
                 query = query.Where(c =>
-                    ((c.FirstName ?? "") + " " + (c.LastName ?? "")).Contains(term) ||
+                    (c.FirstName + " " + c.LastName).Contains(term) ||
                     c.Email.Contains(term));
             }
 
@@ -117,13 +122,22 @@
 
     private void Save()
     {
+        if (string.IsNullOrWhiteSpace(formModel.FirstName) || string.IsNullOrWhiteSpace(formModel.LastName) ||
+            string.IsNullOrWhiteSpace(formModel.Email) || string.IsNullOrWhiteSpace(formModel.Phone))
+        {
+            message = "Please fill in all fields.";
+            isError = true;
+            return;
+        }
+
         try
         {
             using var db = new EcoLoopDBEntities();
 
             if (editingId == null)
             {
-                formModel.RegistrationDate = DateTime.Now;
+                formModel.RegistrationDate = DateTime.Today;
+                formModel.DepositBalance = 0;
                 formModel.ModifiedAt = DateTime.Now;
                 db.CUSTOMERs.Add(formModel);
                 db.SaveChanges();
@@ -131,14 +145,13 @@
             }
             else
             {
-                var existing = db.CUSTOMERs.FirstOrDefault(c => c.CustomerID == editingId);
+                var existing = db.CUSTOMERs.Find(editingId);
                 if (existing != null)
                 {
-                    existing.FirstName = formModel.FirstName;
-                    existing.LastName = formModel.LastName;
-                    existing.Email = formModel.Email;
-                    existing.Phone = formModel.Phone;
-                    existing.DepositBalance = formModel.DepositBalance;
+                    existing.FirstName = formModel.FirstName.Trim();
+                    existing.LastName = formModel.LastName.Trim();
+                    existing.Email = formModel.Email.Trim();
+                    existing.Phone = formModel.Phone.Trim();
                     existing.ModifiedAt = DateTime.Now;
                     db.SaveChanges();
                     ShowInfo("Customer updated successfully.");
@@ -162,24 +175,52 @@
             FirstName = c.FirstName,
             LastName = c.LastName,
             Email = c.Email,
-            Phone = c.Phone,
-            DepositBalance = c.DepositBalance
+            Phone = c.Phone
         };
     }
 
-    private void Delete(int id)
+    // C8: delete a customer who has loans and deposit transactions.
+    // The loans are deleted by ON DELETE CASCADE.
+    // DEPOSIT_TRANSACTION.CustomerID has no cascade, so we delete them ourselves.
+    private async Task Delete(CUSTOMER c)
     {
+        bool ok = await JS.InvokeAsync<bool>("confirm",
+            $"Delete {c.FirstName} {c.LastName}? Their loans and deposit transactions will also be deleted.");
+        if (!ok) return;
+
         try
         {
             using var db = new EcoLoopDBEntities();
-            var item = db.CUSTOMERs.FirstOrDefault(c => c.CustomerID == id);
-            if (item != null)
+            using var transaction = db.Database.BeginTransaction();
+
+            // 1. containers that the customer still has go back to washing
+            var openLoans = db.LOANs
+                .Where(l => l.CustomerID == c.CustomerID && (l.Status == "open" || l.Status == "overdue"))
+                .ToList();
+            foreach (var loan in openLoans)
             {
-                db.CUSTOMERs.Remove(item);
-                db.SaveChanges();
-                ShowInfo("Customer deleted successfully.");
-                LoadList();
+                var container = db.CONTAINERs.Find(loan.ContainerID);
+                container.Status = "in washing";
+                container.BusinessID = null;
+                container.ModifiedAt = DateTime.Now;
             }
+
+            // 2. delete the customer's deposit transactions
+            var customerTransactions = db.DEPOSIT_TRANSACTION.Where(t => t.CustomerID == c.CustomerID).ToList();
+            foreach (var t in customerTransactions)
+            {
+                db.DEPOSIT_TRANSACTION.Remove(t);
+            }
+            db.SaveChanges();
+
+            // 3. delete the customer (the loans are deleted by CASCADE)
+            var customer = db.CUSTOMERs.Find(c.CustomerID);
+            db.CUSTOMERs.Remove(customer);
+            db.SaveChanges();
+
+            transaction.Commit();
+            ShowInfo("Customer and related records deleted successfully.");
+            LoadList();
         }
         catch (Exception ex)
         {
@@ -207,7 +248,7 @@
 
     private void ShowError(Exception ex)
     {
-        message = ex.InnerException?.InnerException?.Message ?? ex.InnerException?.Message ?? ex.Message;
+        message = DbValues.ErrorText(ex);
         isError = true;
     }
 }

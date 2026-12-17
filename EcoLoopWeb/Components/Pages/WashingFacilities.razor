@@ -1,0 +1,235 @@
+@page "/washing-facilities"
+@rendermode InteractiveServer
+@using EcoLoopData
+@inject IJSRuntime JS
+
+<h3>Washing Facility Management</h3>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(isError ? "alert-danger" : "alert-success")">@message</div>
+}
+
+<!-- Create / Edit Form -->
+<div class="card p-3 mb-4">
+    <h5>@(editingId == null ? "Add New Washing Facility" : $"Edit Washing Facility (ID: {editingId})")</h5>
+    <div class="row g-2">
+        <div class="col-md-4">
+            <label class="form-label mb-1">Name</label>
+            <input class="form-control" placeholder="e.g. Cankaya Wash Center" @bind="formModel.Name" />
+        </div>
+        <div class="col-md-5">
+            <label class="form-label mb-1">Address</label>
+            <input class="form-control" placeholder="Full street address" @bind="formModel.Address" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label mb-1">Daily Capacity</label>
+            <input type="number" min="1" class="form-control" @bind="formModel.DailyCapacity" />
+        </div>
+        <div class="col-md-4">
+            <label class="form-label mb-1">Hygiene Certificate No</label>
+            <input class="form-control" placeholder="Unique certificate number" @bind="formModel.HygieneCertificateNo" />
+        </div>
+        <div class="col-md-5"></div>
+        <div class="col-md-3 d-flex align-items-end gap-2">
+            <button class="btn btn-primary w-100" @onclick="Save">
+                @(editingId == null ? "Add" : "Update")
+            </button>
+            @if (editingId != null)
+            {
+                <button class="btn btn-secondary" @onclick="ClearForm">Cancel</button>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Search -->
+<div class="mb-3 d-flex gap-2">
+    <input class="form-control w-50" placeholder="Search by name, address, or certificate..." @bind="searchText" />
+    <button class="btn btn-outline-primary" @onclick="LoadList">Search</button>
+    <button class="btn btn-outline-secondary" @onclick="ClearSearch">Clear</button>
+</div>
+
+<!-- Facilities Table -->
+<table class="table table-striped table-bordered table-sm align-middle">
+    <thead class="table-dark">
+        <tr>
+            <th>ID</th>
+            <th>Name</th>
+            <th>Address</th>
+            <th>Daily Capacity</th>
+            <th>Certificate No</th>
+            <th>Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var f in facilities)
+        {
+            <tr>
+                <td>@f.FacilityID</td>
+                <td>@f.Name</td>
+                <td>@f.Address</td>
+                <td>@f.DailyCapacity</td>
+                <td>@f.HygieneCertificateNo</td>
+                <td>
+                    <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(f)">Edit</button>
+                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(f)">Delete</button>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<WASHING_FACILITY> facilities = new();
+    private WASHING_FACILITY formModel = new WASHING_FACILITY { DailyCapacity = 500 };
+    private int? editingId = null;
+    private string searchText = "";
+    private string? message;
+    private bool isError = false;
+
+    protected override void OnInitialized()
+    {
+        LoadList();
+    }
+
+    private void LoadList()
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            var query = db.WASHING_FACILITY.AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(searchText))
+            {
+                var term = searchText.Trim();
+                query = query.Where(f =>
+                    f.Name.Contains(term) ||
+                    f.Address.Contains(term) ||
+                    f.HygieneCertificateNo.Contains(term));
+            }
+
+            facilities = query.OrderByDescending(f => f.FacilityID).ToList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void Save()
+    {
+        if (string.IsNullOrWhiteSpace(formModel.Name) ||
+            string.IsNullOrWhiteSpace(formModel.Address) ||
+            string.IsNullOrWhiteSpace(formModel.HygieneCertificateNo))
+        {
+            message = "Please fill in all fields.";
+            isError = true;
+            return;
+        }
+        if (formModel.DailyCapacity <= 0)
+        {
+            message = "Daily capacity must be greater than zero.";
+            isError = true;
+            return;
+        }
+
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+
+            if (editingId == null)
+            {
+                formModel.Name = formModel.Name.Trim();
+                formModel.Address = formModel.Address.Trim();
+                formModel.HygieneCertificateNo = formModel.HygieneCertificateNo.Trim();
+                formModel.ModifiedAt = DateTime.Now;
+                db.WASHING_FACILITY.Add(formModel);
+                db.SaveChanges();
+                ShowInfo("New washing facility added successfully.");
+            }
+            else
+            {
+                var existing = db.WASHING_FACILITY.Find(editingId);
+                if (existing != null)
+                {
+                    existing.Name = formModel.Name.Trim();
+                    existing.Address = formModel.Address.Trim();
+                    existing.DailyCapacity = formModel.DailyCapacity;
+                    existing.HygieneCertificateNo = formModel.HygieneCertificateNo.Trim();
+                    existing.ModifiedAt = DateTime.Now;
+                    db.SaveChanges();
+                    ShowInfo("Washing facility updated successfully.");
+                }
+            }
+
+            ClearForm();
+            LoadList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void SelectForEdit(WASHING_FACILITY f)
+    {
+        editingId = f.FacilityID;
+        formModel = new WASHING_FACILITY
+        {
+            Name = f.Name,
+            Address = f.Address,
+            DailyCapacity = f.DailyCapacity,
+            HygieneCertificateNo = f.HygieneCertificateNo
+        };
+    }
+
+    // C8: the facility's cleaning cycles are deleted by ON DELETE CASCADE.
+    private async Task Delete(WASHING_FACILITY f)
+    {
+        bool ok = await JS.InvokeAsync<bool>("confirm",
+            $"Delete {f.Name}? Its cleaning cycle records will also be deleted.");
+        if (!ok) return;
+
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            var item = db.WASHING_FACILITY.Find(f.FacilityID);
+            if (item != null)
+            {
+                db.WASHING_FACILITY.Remove(item);
+                db.SaveChanges();
+                ShowInfo("Washing facility and its cleaning cycles deleted successfully.");
+                LoadList();
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void ClearSearch()
+    {
+        searchText = "";
+        LoadList();
+    }
+
+    private void ClearForm()
+    {
+        editingId = null;
+        formModel = new WASHING_FACILITY { DailyCapacity = 500 };
+    }
+
+    private void ShowInfo(string text)
+    {
+        message = text;
+        isError = false;
+    }
+
+    private void ShowError(Exception ex)
+    {
+        message = DbValues.ErrorText(ex);
+        isError = true;
+    }
+}

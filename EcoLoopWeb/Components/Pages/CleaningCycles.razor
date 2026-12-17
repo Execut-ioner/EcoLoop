@@ -1,0 +1,353 @@
+@page "/cleaning-cycles"
+@rendermode InteractiveServer
+@using EcoLoopData
+@using System.Data.Entity
+@inject IJSRuntime JS
+
+<h3>Cleaning Cycle Management</h3>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(isError ? "alert-danger" : "alert-success")">@message</div>
+}
+
+<!-- Create / Edit Form -->
+<div class="card p-3 mb-4">
+    <h5>@(editingId == null ? "Record a Cleaning Cycle" : $"Edit Cleaning Cycle (ID: {editingId})")</h5>
+    <div class="row g-2">
+        <div class="col-md-4">
+            <label class="form-label mb-1">Container (in washing)</label>
+            <select class="form-select" @bind="formModel.ContainerID" disabled="@(editingId != null)">
+                <option value="0">-- Select Container --</option>
+                @foreach (var c in containers)
+                {
+                    <option value="@c.ContainerID">#@c.ContainerID - @c.ContainerType (@c.Status)</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-5">
+            <label class="form-label mb-1">Washing Facility</label>
+            <select class="form-select" @bind="formModel.FacilityID">
+                <option value="0">-- Select Facility --</option>
+                @foreach (var f in facilities)
+                {
+                    <option value="@f.FacilityID">@f.FacilityID - @f.Name</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label mb-1">Cycle Date</label>
+            <input type="date" class="form-control" @bind="formModel.CycleDate" />
+        </div>
+        <div class="col-md-2">
+            <label class="form-label mb-1">Temperature (°C)</label>
+            <input type="number" min="0" max="100" class="form-control" @bind="formModel.Temperature" />
+        </div>
+        <div class="col-md-2">
+            <label class="form-label mb-1">Result</label>
+            <select class="form-select" @bind="formModel.Result">
+                @foreach (var r in DbValues.CycleResults)
+                {
+                    <option value="@r">@r</option>
+                }
+            </select>
+        </div>
+        @if (editingId == null)
+        {
+            <div class="col-md-5">
+                <label class="form-label mb-1">If passed, send the container to (C6)</label>
+                <select class="form-select" @bind="targetBusinessId" disabled="@(formModel.Result != "passed")">
+                    <option value="0">-- Keep it in washing --</option>
+                    @foreach (var b in businesses)
+                    {
+                        <option value="@b.BusinessID">@b.BusinessID - @b.Name</option>
+                    }
+                </select>
+            </div>
+        }
+        else
+        {
+            <div class="col-md-5"></div>
+        }
+        <div class="col-md-3 d-flex align-items-end gap-2">
+            <button class="btn btn-primary w-100" @onclick="Save">
+                @(editingId == null ? "Add" : "Update")
+            </button>
+            @if (editingId != null)
+            {
+                <button class="btn btn-secondary" @onclick="ClearForm">Cancel</button>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Search -->
+<div class="mb-3 d-flex gap-2">
+    <input class="form-control w-50" placeholder="Search by facility, result, or container type..." @bind="searchText" />
+    <button class="btn btn-outline-primary" @onclick="LoadList">Search</button>
+    <button class="btn btn-outline-secondary" @onclick="ClearSearch">Clear</button>
+</div>
+
+<!-- Cleaning Cycles Table -->
+<table class="table table-striped table-bordered table-sm align-middle">
+    <thead class="table-dark">
+        <tr>
+            <th>ID</th>
+            <th>Container</th>
+            <th>Cycle No</th>
+            <th>Facility</th>
+            <th>Date</th>
+            <th>Temperature</th>
+            <th>Result</th>
+            <th>Container Status</th>
+            <th>Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var c in cycles)
+        {
+            <tr>
+                <td>@c.CycleID</td>
+                <td>#@c.ContainerID - @c.CONTAINER.ContainerType</td>
+                <td>@c.CycleNumber</td>
+                <td>@c.WASHING_FACILITY.Name</td>
+                <td>@c.CycleDate.ToString("dd.MM.yyyy")</td>
+                <td>@c.Temperature °C</td>
+                <td><span class="status-badge @DbValues.Badge(c.Result)">@c.Result</span></td>
+                <td><span class="status-badge @DbValues.Badge(c.CONTAINER.Status)">@c.CONTAINER.Status</span></td>
+                <td>
+                    <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(c)">Edit</button>
+                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(c)">Delete</button>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<CLEANING_CYCLE> cycles = new();
+    private List<CONTAINER> containers = new();
+    private List<WASHING_FACILITY> facilities = new();
+    private List<PARTNER_BUSINESS> businesses = new();
+    private CLEANING_CYCLE formModel = NewCycle();
+    private int targetBusinessId;
+    private int? editingId = null;
+    private string searchText = "";
+    private string? message;
+    private bool isError = false;
+
+    private static CLEANING_CYCLE NewCycle()
+    {
+        return new CLEANING_CYCLE { CycleDate = DateTime.Today, Temperature = 85, Result = "passed" };
+    }
+
+    protected override void OnInitialized()
+    {
+        LoadDropdowns();
+        LoadList();
+    }
+
+    private void LoadDropdowns()
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            // only containers waiting in washing (new or returned) get a cleaning cycle
+            containers = db.CONTAINERs
+                .Where(c => c.Status == "in washing")
+                .OrderBy(c => c.ContainerID)
+                .ToList();
+            facilities = db.WASHING_FACILITY.OrderBy(f => f.Name).ToList();
+            businesses = db.PARTNER_BUSINESS.OrderBy(b => b.Name).ToList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void LoadList()
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+
+            var query = db.CLEANING_CYCLE
+                .Include(c => c.CONTAINER)
+                .Include(c => c.WASHING_FACILITY)
+                .AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(searchText))
+            {
+                var term = searchText.Trim();
+                query = query.Where(c =>
+                    c.WASHING_FACILITY.Name.Contains(term) ||
+                    c.Result.Contains(term) ||
+                    c.CONTAINER.ContainerType.Contains(term));
+            }
+
+            cycles = query.OrderByDescending(c => c.CycleID).ToList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void Save()
+    {
+        if (formModel.ContainerID == 0 || formModel.FacilityID == 0)
+        {
+            message = "Please select a container and a washing facility.";
+            isError = true;
+            return;
+        }
+        if (formModel.Temperature < 0 || formModel.Temperature > 100)
+        {
+            message = "Temperature must be between 0 and 100 °C.";
+            isError = true;
+            return;
+        }
+
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            var now = DateTime.Now;
+            var date = formModel.CycleDate;
+
+            if (editingId == null)
+            {
+                using var transaction = db.Database.BeginTransaction();
+
+                // CycleNumber is 1, 2, 3 ... for each container
+                // (UNIQUE (ContainerID, CycleNumber) in CLEANING_CYCLE)
+                var oldCycles = db.CLEANING_CYCLE.Where(c => c.ContainerID == formModel.ContainerID).ToList();
+                int last = 0;
+                foreach (var c in oldCycles)
+                {
+                    if (c.CycleNumber > last)
+                        last = c.CycleNumber;
+                }
+
+                db.CLEANING_CYCLE.Add(new CLEANING_CYCLE
+                {
+                    ContainerID = formModel.ContainerID,
+                    CycleNumber = last + 1,
+                    FacilityID = formModel.FacilityID,
+                    CycleDate = date,
+                    Temperature = formModel.Temperature,
+                    Result = formModel.Result,
+                    ModifiedAt = now
+                });
+                db.SaveChanges();
+
+                // C6: after a passed cycle the container can go to a business
+                // (STOCK_RULE trigger checks that the last cycle passed)
+                string extra = "";
+                if (formModel.Result == "passed" && targetBusinessId != 0)
+                {
+                    var container = db.CONTAINERs.Find(formModel.ContainerID);
+                    if (container != null)
+                    {
+                        container.Status = "at business";
+                        container.BusinessID = targetBusinessId;
+                        container.ModifiedAt = now;
+                        db.SaveChanges();
+                        extra = " The container is now at the business and can be lent.";
+                    }
+                }
+
+                transaction.Commit();
+                ShowInfo($"Cleaning cycle #{last + 1} recorded for container #{formModel.ContainerID}.{extra}");
+            }
+            else
+            {
+                var existing = db.CLEANING_CYCLE.Find(editingId);
+                if (existing != null)
+                {
+                    existing.FacilityID = formModel.FacilityID;
+                    existing.CycleDate = date;
+                    existing.Temperature = formModel.Temperature;
+                    existing.Result = formModel.Result;
+                    existing.ModifiedAt = now;
+                    db.SaveChanges();
+                    ShowInfo("Cleaning cycle updated successfully.");
+                }
+            }
+
+            ClearForm();
+            LoadDropdowns();
+            LoadList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void SelectForEdit(CLEANING_CYCLE c)
+    {
+        editingId = c.CycleID;
+        formModel = new CLEANING_CYCLE
+        {
+            ContainerID = c.ContainerID,
+            CycleNumber = c.CycleNumber,
+            FacilityID = c.FacilityID,
+            CycleDate = c.CycleDate,
+            Temperature = c.Temperature,
+            Result = c.Result
+        };
+        if (!containers.Any(x => x.ContainerID == c.ContainerID) && c.CONTAINER != null)
+            containers.Add(c.CONTAINER);
+    }
+
+    private async Task Delete(CLEANING_CYCLE c)
+    {
+        bool ok = await JS.InvokeAsync<bool>("confirm",
+            $"Delete cleaning cycle #{c.CycleNumber} of container #{c.ContainerID}?");
+        if (!ok) return;
+
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            var item = db.CLEANING_CYCLE.Find(c.CycleID);
+            if (item != null)
+            {
+                db.CLEANING_CYCLE.Remove(item);
+                db.SaveChanges();
+                ShowInfo("Cleaning cycle deleted successfully.");
+                LoadDropdowns();
+                LoadList();
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void ClearSearch()
+    {
+        searchText = "";
+        LoadList();
+    }
+
+    private void ClearForm()
+    {
+        editingId = null;
+        formModel = NewCycle();
+        targetBusinessId = 0;
+    }
+
+    private void ShowInfo(string text)
+    {
+        message = text;
+        isError = false;
+    }
+
+    private void ShowError(Exception ex)
+    {
+        message = DbValues.ErrorText(ex);
+        isError = true;
+    }
+}

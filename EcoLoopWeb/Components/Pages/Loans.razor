@@ -1,7 +1,8 @@
-﻿@page "/loans"
+@page "/loans"
 @rendermode InteractiveServer
 @using EcoLoopData
 @using System.Data.Entity
+@inject IJSRuntime JS
 
 <h3>Loan Management</h3>
 
@@ -10,102 +11,103 @@
     <div class="alert @(isError ? "alert-danger" : "alert-success")">@message</div>
 }
 
-<!-- Create / Edit Form -->
-<div class="card p-3 mb-4">
-    <h5>@(editingId == null ? "Add New Loan" : $"Edit Loan (ID: {editingId})")</h5>
-    <div class="row g-2">
-        <div class="col-md-4">
-            <label class="form-label mb-1">Customer</label>
-            <select class="form-select" @bind="formModel.CustomerID">
-                <option value="0">-- Select Customer --</option>
-                @foreach (var c in customers)
-                {
-                    <option value="@c.CustomerID">@c.CustomerID - @c.FirstName @c.LastName</option>
-                }
-            </select>
-        </div>
-        <div class="col-md-4">
-            <label class="form-label mb-1">Container</label>
-            <select class="form-select" @bind="formModel.ContainerID">
-                <option value="0">-- Select Container --</option>
-                @foreach (var c in containers)
-                {
-                    <option value="@c.ContainerID">#@c.ContainerID - @c.ContainerType (@c.Material, @c.Volume ml - @c.Status)</option>
-                }
-            </select>
-        </div>
-        <div class="col-md-4">
-            <label class="form-label mb-1">Issue Business</label>
-            <select class="form-select" @bind="formModel.IssueBusinessID">
-                <option value="0">-- Select Issue Business --</option>
-                @foreach (var b in businesses)
-                {
-                    <option value="@b.BusinessID">@b.BusinessID - @b.Name (@b.District)</option>
-                }
-            </select>
-        </div>
-
-        <div class="col-md-3">
-            <label class="form-label mb-1">Deposit Amount</label>
-            <input type="number" step="0.01" class="form-control" @bind="formModel.DepositAmount" />
-        </div>
-        <div class="col-md-3">
-            <label class="form-label mb-1">Status</label>
-            <input class="form-control" list="statusOptions" placeholder="e.g. Active" @bind="formModel.Status" />
-            <datalist id="statusOptions">
-                <option value="Active" />
-                <option value="Returned" />
-                <option value="Overdue" />
-                <option value="Lost" />
-            </datalist>
-        </div>
-
-        <!-- Return Fields (Optional) -->
-        <div class="col-md-3">
-            <label class="form-label mb-1">Return Business (Optional)</label>
-            <select class="form-select" @bind="formModel.ReturnBusinessID">
-                <option value="">-- None --</option>
-                @foreach (var b in businesses)
-                {
-                    <option value="@b.BusinessID">@b.BusinessID - @b.Name (@b.District)</option>
-                }
-            </select>
-        </div>
-        <div class="col-md-3">
-            <label class="form-label mb-1">Return Date</label>
-            <input type="datetime-local" class="form-control" @bind="formModel.ReturnDateTime" />
-        </div>
-
-        <div class="col-md-4">
-            <label class="form-label mb-1">Return Condition</label>
-            <input class="form-control" list="conditionOptions" placeholder="Optional" @bind="formModel.ReturnCondition" />
-            <datalist id="conditionOptions">
-                <option value="Good" />
-                <option value="Damaged" />
-                <option value="Lost" />
-            </datalist>
-        </div>
-        <div class="col-md-4">
-            <label class="form-label mb-1">Refund Amount</label>
-            <input type="number" step="0.01" class="form-control" @bind="formModel.RefundAmount" />
-        </div>
-        <div class="col-md-4 d-flex align-items-end gap-2">
-            <button class="btn btn-primary w-100" @onclick="Save">
-                @(editingId == null ? "Add" : "Update")
-            </button>
-            @if (editingId != null)
-            {
-                <button class="btn btn-secondary" @onclick="ClearForm">Cancel</button>
-            }
+@if (returning == null)
+{
+    <!-- New loan (borrowing, F5) -->
+    <div class="card p-3 mb-4">
+        <h5>Lend a Container</h5>
+        <div class="row g-2">
+            <div class="col-md-4">
+                <label class="form-label mb-1">Customer</label>
+                <select class="form-select" @bind="newCustomerId">
+                    <option value="0">-- Select Customer --</option>
+                    @foreach (var c in customers)
+                    {
+                        <option value="@c.CustomerID">@c.CustomerID - @c.FirstName @c.LastName (balance @c.DepositBalance.ToString("N2") TL)</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label mb-1">Container (only containers waiting at a business)</label>
+                <select class="form-select" @bind="newContainerId">
+                    <option value="0">-- Select Container --</option>
+                    @foreach (var c in availableContainers)
+                    {
+                        <option value="@c.ContainerID">#@c.ContainerID - @c.ContainerType, @c.Volume ml (@c.PARTNER_BUSINESS.Name)</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label mb-1">Issue Business</label>
+                <input class="form-control" value="@SelectedBusinessName()" disabled />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label mb-1">Deposit (TL)</label>
+                <input class="form-control" value="@SelectedDeposit()" disabled />
+            </div>
+            <div class="col-md-8 small text-muted align-self-center">
+                The deposit (50 TL for a cup, 100 TL for a food box) is taken from the customer's balance. Due date: 14 days after borrowing.
+            </div>
+            <div class="col-md-4">
+                <button class="btn btn-primary w-100" @onclick="Lend">Lend Container</button>
+            </div>
         </div>
     </div>
-</div>
+}
+else
+{
+    <!-- Return of an open loan (F6) -->
+    <div class="card p-3 mb-4">
+        <h5>Return Loan #@returning.LoanID</h5>
+        <p class="small text-muted mb-2">
+            @returning.CUSTOMER.FirstName @returning.CUSTOMER.LastName · container #@returning.ContainerID (@returning.CONTAINER.ContainerType) ·
+            borrowed @returning.BorrowDateTime.ToString("dd.MM.yyyy HH:mm") · due @returning.BorrowDateTime.AddDays(14).ToString("dd.MM.yyyy") ·
+            deposit @returning.DepositAmount.ToString("N2") TL
+        </p>
+        <div class="row g-2">
+            <div class="col-md-4">
+                <label class="form-label mb-1">Return Business</label>
+                <select class="form-select" @bind="returnBusinessId">
+                    @foreach (var b in businesses)
+                    {
+                        <option value="@b.BusinessID">@b.BusinessID - @b.Name (@b.District)</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label mb-1">Return Date</label>
+                <input type="datetime-local" class="form-control" @bind="returnDate" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label mb-1">Condition</label>
+                <select class="form-select" @bind="returnCondition">
+                    @foreach (var rc in DbValues.ReturnConditions)
+                    {
+                        <option value="@rc">@rc</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label mb-1">Refund (TL)</label>
+                <input class="form-control" value="@RefundPreview().ToString("N2")" disabled />
+            </div>
+            <div class="col-md-8 small text-muted align-self-center">
+                Full deposit back if returned by the due date as clean or dirty; half if late or damaged (C4). The container goes to washing.
+            </div>
+            <div class="col-md-4 d-flex gap-2">
+                <button class="btn btn-success w-100" @onclick="SaveReturn">Save Return</button>
+                <button class="btn btn-secondary" @onclick="CancelReturn">Cancel</button>
+            </div>
+        </div>
+    </div>
+}
 
 <!-- Search -->
-<div class="mb-3 d-flex gap-2">
-    <input class="form-control w-50" placeholder="Search by customer, container, business, or status..." @bind="searchText" />
+<div class="mb-3 d-flex gap-2 flex-wrap">
+    <input class="form-control w-50" placeholder="Search by customer, business, status, or container type..." @bind="searchText" />
     <button class="btn btn-outline-primary" @onclick="LoadList">Search</button>
     <button class="btn btn-outline-secondary" @onclick="ClearSearch">Clear</button>
+    <button class="btn btn-outline-danger ms-auto" @onclick="CheckOverdue">Check Overdue Loans</button>
 </div>
 
 <!-- Loans Table -->
@@ -117,11 +119,12 @@
             <th>Container</th>
             <th>Issue Business</th>
             <th>Borrow Date</th>
+            <th>Due Date</th>
             <th>Deposit</th>
             <th>Status</th>
             <th>Return Business</th>
             <th>Return Date</th>
-            <th>Return Condition</th>
+            <th>Condition</th>
             <th>Refund</th>
             <th>Actions</th>
         </tr>
@@ -132,18 +135,23 @@
             <tr>
                 <td>@l.LoanID</td>
                 <td>@(l.CUSTOMER != null ? $"{l.CUSTOMER.FirstName} {l.CUSTOMER.LastName}" : $"ID: {l.CustomerID}")</td>
-                <td>@(l.CONTAINER != null ? $"#{l.ContainerID} - {l.CONTAINER.ContainerType} ({l.CONTAINER.Volume} ml)" : $"ID: {l.ContainerID}")</td>
+                <td>@(l.CONTAINER != null ? $"#{l.ContainerID} - {l.CONTAINER.ContainerType}" : $"ID: {l.ContainerID}")</td>
                 <td>@(l.PARTNER_BUSINESS != null ? l.PARTNER_BUSINESS.Name : $"ID: {l.IssueBusinessID}")</td>
                 <td>@l.BorrowDateTime.ToString("dd.MM.yyyy HH:mm")</td>
+                <td>@l.BorrowDateTime.AddDays(14).ToString("dd.MM.yyyy")</td>
                 <td>@l.DepositAmount.ToString("N2")</td>
-                <td><span class="status-badge @GetStatusBadgeClass(l.Status)">@l.Status</span></td>
-                <td>@(l.PARTNER_BUSINESS1 != null ? l.PARTNER_BUSINESS1.Name : (l.ReturnBusinessID.HasValue ? $"ID: {l.ReturnBusinessID}" : "-"))</td>
+                <td><span class="status-badge @DbValues.Badge(l.Status)">@l.Status</span></td>
+                <td>@(l.PARTNER_BUSINESS1 != null ? l.PARTNER_BUSINESS1.Name : "-")</td>
                 <td>@(l.ReturnDateTime?.ToString("dd.MM.yyyy HH:mm") ?? "-")</td>
                 <td>@(l.ReturnCondition ?? "-")</td>
                 <td>@(l.RefundAmount.HasValue ? l.RefundAmount.Value.ToString("N2") : "-")</td>
-                <td>
-                    <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(l)">Edit</button>
-                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(l.LoanID)">Delete</button>
+                <td class="text-nowrap">
+                    @if (l.Status == "open" || l.Status == "overdue")
+                    {
+                        <button class="btn btn-sm btn-success me-1" @onclick="() => StartReturn(l)">Return</button>
+                        <button class="btn btn-sm btn-warning me-1" @onclick="() => MarkLost(l)">Lost</button>
+                    }
+                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(l)">Delete</button>
                 </td>
             </tr>
         }
@@ -153,28 +161,72 @@
 @code {
     private List<LOAN> loans = new();
     private List<CUSTOMER> customers = new();
-    private List<CONTAINER> containers = new();
+    private List<CONTAINER> availableContainers = new();
     private List<PARTNER_BUSINESS> businesses = new();
-    private LOAN formModel = new() { Status = "Active" };
-    private int? editingId = null;
+
+    // new loan form
+    private int newCustomerId;
+    private int newContainerId;
+
+    // return form
+    private LOAN? returning;
+    private int returnBusinessId;
+    private DateTime returnDate = DateTime.Now;
+    private string returnCondition = "clean";
+
     private string searchText = "";
     private string? message;
     private bool isError = false;
 
+    // the container chosen in the dropdown (null if nothing is chosen)
+    private CONTAINER? SelectedContainer()
+    {
+        foreach (var c in availableContainers)
+        {
+            if (c.ContainerID == newContainerId)
+                return c;
+        }
+        return null;
+    }
+
+    private string SelectedBusinessName()
+    {
+        var container = SelectedContainer();
+        if (container == null) return "-";
+        return container.PARTNER_BUSINESS.Name;
+    }
+
+    private string SelectedDeposit()
+    {
+        var container = SelectedContainer();
+        if (container == null) return "-";
+        return DbValues.DepositFor(container.ContainerType).ToString("N2");
+    }
+
+    private decimal RefundPreview()
+    {
+        if (returning == null) return 0;
+        return DbValues.RefundFor(returning.DepositAmount, returning.BorrowDateTime, returnDate, returnCondition);
+    }
+
     protected override void OnInitialized()
     {
-        LoadLookups();
+        LoadDropdowns();
         LoadList();
     }
 
-    private void LoadLookups()
+    private void LoadDropdowns()
     {
         try
         {
             using var db = new EcoLoopDBEntities();
-            customers = db.CUSTOMERs.OrderBy(c => c.FirstName).ToList();
-            containers = db.CONTAINERs.OrderBy(c => c.ContainerID).ToList();
+            customers = db.CUSTOMERs.OrderBy(c => c.FirstName).ThenBy(c => c.LastName).ToList();
             businesses = db.PARTNER_BUSINESS.OrderBy(b => b.Name).ToList();
+            availableContainers = db.CONTAINERs
+                .Include(c => c.PARTNER_BUSINESS)
+                .Where(c => c.Status == "at business")
+                .OrderBy(c => c.ContainerID)
+                .ToList();
         }
         catch (Exception ex)
         {
@@ -199,11 +251,11 @@
             {
                 var term = searchText.Trim();
                 query = query.Where(l =>
-                    ((l.CUSTOMER.FirstName ?? "") + " " + (l.CUSTOMER.LastName ?? "")).Contains(term) ||
-                    l.Status.Contains(term) ||
-                    (l.CONTAINER != null && l.CONTAINER.ContainerType.Contains(term)) ||
-                    (l.PARTNER_BUSINESS != null && l.PARTNER_BUSINESS.Name.Contains(term)) ||
-                    (l.PARTNER_BUSINESS1 != null && l.PARTNER_BUSINESS1.Name.Contains(term)));
+                    (l.CUSTOMER.FirstName + " " + l.CUSTOMER.LastName).Contains(term) ||
+                    l.CONTAINER.ContainerType.Contains(term) ||
+                    l.PARTNER_BUSINESS.Name.Contains(term) ||
+                    (l.PARTNER_BUSINESS1 != null && l.PARTNER_BUSINESS1.Name.Contains(term)) ||
+                    l.Status.Contains(term));
             }
 
             loans = query.OrderByDescending(l => l.LoanID).ToList();
@@ -214,25 +266,25 @@
         }
     }
 
-    private void Save()
+    // Borrowing (F5). C10: the loan and the deposit charge are saved in ONE transaction.
+    // BORROW_RULES trigger: checks C1 and C3, then the container goes to the customer.
+    // UPDATE_BALANCE trigger: takes the deposit from the balance, no negative balance (C2).
+    private void Lend()
     {
-        if (formModel.CustomerID <= 0)
+        var selectedContainer = SelectedContainer();
+        if (newCustomerId == 0 || selectedContainer == null)
         {
-            message = "Please select a customer.";
+            message = "Please select a customer and a container.";
             isError = true;
             return;
         }
 
-        if (formModel.ContainerID <= 0)
+        var customer = customers.First(c => c.CustomerID == newCustomerId);
+        // C2: the customer needs enough balance for the deposit
+        var deposit = DbValues.DepositFor(selectedContainer.ContainerType);
+        if (customer.DepositBalance < deposit)
         {
-            message = "Please select a container.";
-            isError = true;
-            return;
-        }
-
-        if (formModel.IssueBusinessID <= 0)
-        {
-            message = "Please select an issue business.";
+            message = $"Not enough deposit balance: {customer.FirstName} has {customer.DepositBalance:N2} TL, the deposit is {deposit:N2} TL (C2). Add a top-up first.";
             isError = true;
             return;
         }
@@ -240,38 +292,39 @@
         try
         {
             using var db = new EcoLoopDBEntities();
-            var cleanCondition = string.IsNullOrWhiteSpace(formModel.ReturnCondition) ? null : formModel.ReturnCondition.Trim();
+            using var transaction = db.Database.BeginTransaction();
+            var now = DateTime.Now;
 
-            if (editingId == null)
+            var loan = new LOAN
             {
-                formModel.BorrowDateTime = DateTime.Now;
-                formModel.ModifiedAt = DateTime.Now;
-                formModel.ReturnCondition = cleanCondition;
-                db.LOANs.Add(formModel);
-                db.SaveChanges();
-                ShowInfo("New loan added successfully.");
-            }
-            else
-            {
-                var existing = db.LOANs.FirstOrDefault(l => l.LoanID == editingId);
-                if (existing != null)
-                {
-                    existing.CustomerID = formModel.CustomerID;
-                    existing.ContainerID = formModel.ContainerID;
-                    existing.IssueBusinessID = formModel.IssueBusinessID;
-                    existing.DepositAmount = formModel.DepositAmount;
-                    existing.Status = formModel.Status;
-                    existing.ReturnBusinessID = formModel.ReturnBusinessID;
-                    existing.ReturnDateTime = formModel.ReturnDateTime;
-                    existing.ReturnCondition = cleanCondition;
-                    existing.RefundAmount = formModel.RefundAmount;
-                    existing.ModifiedAt = DateTime.Now;
-                    db.SaveChanges();
-                    ShowInfo("Loan updated successfully.");
-                }
-            }
+                CustomerID = newCustomerId,
+                ContainerID = selectedContainer.ContainerID,
+                IssueBusinessID = selectedContainer.BusinessID.Value,
+                BorrowDateTime = now,
+                DepositAmount = deposit,
+                Status = "open",
+                ModifiedAt = now
+            };
+            db.LOANs.Add(loan);
+            db.SaveChanges();
 
-            ClearForm();
+            db.DEPOSIT_TRANSACTION.Add(new DEPOSIT_TRANSACTION
+            {
+                CustomerID = newCustomerId,
+                LoanID = loan.LoanID,
+                TransactionDateTime = now,
+                Amount = deposit,
+                Type = "deposit charge",
+                PaymentMethod = "balance",
+                ModifiedAt = now
+            });
+            db.SaveChanges();
+
+            transaction.Commit();
+            ShowInfo($"Loan #{loan.LoanID} created. {deposit:N2} TL deposit taken from the balance.");
+            newCustomerId = 0;
+            newContainerId = 0;
+            LoadDropdowns();
             LoadList();
         }
         catch (Exception ex)
@@ -280,36 +333,189 @@
         }
     }
 
-    private void SelectForEdit(LOAN l)
+    private void StartReturn(LOAN l)
     {
-        editingId = l.LoanID;
-        formModel = new LOAN
-        {
-            CustomerID = l.CustomerID,
-            ContainerID = l.ContainerID,
-            IssueBusinessID = l.IssueBusinessID,
-            DepositAmount = l.DepositAmount,
-            Status = l.Status,
-            ReturnBusinessID = l.ReturnBusinessID,
-            ReturnDateTime = l.ReturnDateTime,
-            ReturnCondition = l.ReturnCondition,
-            RefundAmount = l.RefundAmount
-        };
+        returning = l;
+        returnBusinessId = l.IssueBusinessID;
+        returnDate = DateTime.Now;
+        returnCondition = "clean";
+        message = null;
     }
 
-    private void Delete(int id)
+    private void CancelReturn()
+    {
+        returning = null;
+    }
+
+    // Return (F6). C10: the loan update and the refund are saved in ONE transaction.
+    // C4: full or half refund. RETURN_CONTAINER trigger: the container goes to washing.
+    private void SaveReturn()
+    {
+        if (returning == null) return;
+        if (returnDate < returning.BorrowDateTime)
+        {
+            message = "The return date cannot be before the borrow date.";
+            isError = true;
+            return;
+        }
+
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            using var transaction = db.Database.BeginTransaction();
+            var now = DateTime.Now;
+
+            var loan = db.LOANs.Find(returning.LoanID);
+            if (loan == null || (loan.Status != "open" && loan.Status != "overdue"))
+            {
+                message = "This loan is not open any more.";
+                isError = true;
+                return;
+            }
+
+            var refund = DbValues.RefundFor(loan.DepositAmount, loan.BorrowDateTime, returnDate, returnCondition);
+            loan.Status = "returned";
+            loan.ReturnBusinessID = returnBusinessId;
+            loan.ReturnDateTime = returnDate;
+            loan.ReturnCondition = returnCondition;
+            loan.RefundAmount = refund;
+            loan.ModifiedAt = now;
+            db.SaveChanges();
+
+            db.DEPOSIT_TRANSACTION.Add(new DEPOSIT_TRANSACTION
+            {
+                CustomerID = loan.CustomerID,
+                LoanID = loan.LoanID,
+                TransactionDateTime = returnDate,
+                Amount = refund,
+                Type = "refund",
+                PaymentMethod = "balance",
+                ModifiedAt = now
+            });
+            db.SaveChanges();
+
+            transaction.Commit();
+            ShowInfo($"Loan #{loan.LoanID} returned. {refund:N2} TL refunded to the balance; the container is now in washing.");
+            returning = null;
+            LoadDropdowns();
+            LoadList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    // C5: the deposit is not refunded.
+    // RETURN_CONTAINER trigger: the container becomes "lost".
+    private async Task MarkLost(LOAN l)
+    {
+        bool ok = await JS.InvokeAsync<bool>("confirm",
+            $"Mark loan #{l.LoanID} as lost? The deposit is not refunded and container #{l.ContainerID} becomes lost.");
+        if (!ok) return;
+
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            var loan = db.LOANs.Find(l.LoanID);
+            if (loan != null)
+            {
+                loan.Status = "lost";
+                loan.ModifiedAt = DateTime.Now;
+                db.SaveChanges();
+                ShowInfo($"Loan #{loan.LoanID} marked as lost.");
+                LoadList();
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    // C4/C5: an open loan after its due date (14 days) becomes "overdue",
+    // a loan 30 days after its due date (14 + 30 = 44 days) becomes "lost".
+    private void CheckOverdue()
     {
         try
         {
             using var db = new EcoLoopDBEntities();
-            var item = db.LOANs.FirstOrDefault(l => l.LoanID == id);
-            if (item != null)
+            var now = DateTime.Now;
+            var dueLimit = now.AddDays(-14);
+            var lostLimit = now.AddDays(-44);
+
+            var late = db.LOANs
+                .Where(l => (l.Status == "open" || l.Status == "overdue") && l.BorrowDateTime < dueLimit)
+                .ToList();
+
+            int overdue = 0;
+            int lost = 0;
+            foreach (var loan in late)
             {
-                db.LOANs.Remove(item);
-                db.SaveChanges();
-                ShowInfo("Loan deleted successfully.");
-                LoadList();
+                if (loan.BorrowDateTime < lostLimit)
+                {
+                    loan.Status = "lost";
+                    lost++;
+                }
+                else if (loan.Status == "open")
+                {
+                    loan.Status = "overdue";
+                    overdue++;
+                }
+                else
+                {
+                    continue;
+                }
+                loan.ModifiedAt = now;
             }
+            db.SaveChanges();
+
+            ShowInfo($"{overdue} loan(s) marked as overdue, {lost} loan(s) marked as lost.");
+            LoadList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    // C8: the deposit transactions of the loan are deleted by ON DELETE CASCADE.
+    // If the container is still with the customer, it goes back to washing.
+    private async Task Delete(LOAN l)
+    {
+        bool ok = await JS.InvokeAsync<bool>("confirm",
+            $"Delete loan #{l.LoanID}? Its deposit transactions will also be deleted.");
+        if (!ok) return;
+
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            using var transaction = db.Database.BeginTransaction();
+
+            var loan = db.LOANs.Find(l.LoanID);
+            if (loan != null)
+            {
+                if (loan.Status == "open" || loan.Status == "overdue")
+                {
+                    var container = db.CONTAINERs.Find(loan.ContainerID);
+                    if (container != null && container.Status == "with customer")
+                    {
+                        container.Status = "in washing";
+                        container.BusinessID = null;
+                        container.ModifiedAt = DateTime.Now;
+                    }
+                }
+
+                db.LOANs.Remove(loan);
+                db.SaveChanges();
+            }
+
+            transaction.Commit();
+            ShowInfo("Loan and its deposit transactions deleted successfully.");
+            if (returning != null && returning.LoanID == l.LoanID)
+                returning = null;
+            LoadDropdowns();
+            LoadList();
         }
         catch (Exception ex)
         {
@@ -323,12 +529,6 @@
         LoadList();
     }
 
-    private void ClearForm()
-    {
-        editingId = null;
-        formModel = new LOAN { Status = "Active" };
-    }
-
     private void ShowInfo(string text)
     {
         message = text;
@@ -337,15 +537,7 @@
 
     private void ShowError(Exception ex)
     {
-        message = ex.InnerException?.InnerException?.Message ?? ex.InnerException?.Message ?? ex.Message;
+        message = DbValues.ErrorText(ex);
         isError = true;
     }
-
-    private static string GetStatusBadgeClass(string? status) => (status ?? "").Trim().ToLowerInvariant() switch
-    {
-        "active" => "status-active",
-        "returned" => "status-success",
-        "overdue" or "lost" => "status-danger",
-        _ => "status-neutral"
-    };
 }

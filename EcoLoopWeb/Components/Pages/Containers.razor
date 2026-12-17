@@ -2,6 +2,7 @@
 @rendermode InteractiveServer
 @using EcoLoopData
 @using System.Data.Entity
+@inject IJSRuntime JS
 
 <h3>Container Management</h3>
 
@@ -14,13 +15,14 @@
 <div class="card p-3 mb-4">
     <h5>@(editingId == null ? "Add New Container" : $"Edit Container (ID: {editingId})")</h5>
     <div class="row g-2">
-        <div class="col-md-3">
+        <div class="col-md-2">
             <label class="form-label mb-1">Container Type</label>
-            <input class="form-control" list="containerTypeOptions" placeholder="e.g. Cup" @bind="formModel.ContainerType" />
-            <datalist id="containerTypeOptions">
-                <option value="Cup" />
-                <option value="FoodBox" />
-            </datalist>
+            <select class="form-select" @bind="formModel.ContainerType" disabled="@(editingId != null)">
+                @foreach (var t in DbValues.ContainerTypes)
+                {
+                    <option value="@t">@t</option>
+                }
+            </select>
         </div>
         <div class="col-md-3">
             <label class="form-label mb-1">Material</label>
@@ -40,22 +42,44 @@
             <label class="form-label mb-1">Purchase Date</label>
             <input type="date" class="form-control" @bind="formModel.PurchaseDate" />
         </div>
-        <div class="col-md-2">
+        <div class="col-md-3">
             <label class="form-label mb-1">Status</label>
-            <input class="form-control" list="containerStatusOptions" placeholder="e.g. Available" @bind="formModel.Status" />
-            <datalist id="containerStatusOptions">
-                <option value="Available" />
-                <option value="InUse" />
-                <option value="Washing" />
-                <option value="Damaged" />
-                <option value="Retired" />
-            </datalist>
+            <select class="form-select" @bind="formModel.Status">
+                @foreach (var s in DbValues.ContainerStatuses)
+                {
+                    <option value="@s">@s</option>
+                }
+            </select>
         </div>
 
+        <!-- CUP / FOOD_BOX (specialization) -->
+        @if (formModel.ContainerType == "cup")
+        {
+            <div class="col-md-3 d-flex align-items-end">
+                <div class="form-check mb-2">
+                    <input type="checkbox" class="form-check-input" id="hasLid" @bind="hasLid" />
+                    <label class="form-check-label" for="hasLid">Cup has a lid</label>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="col-md-2">
+                <label class="form-label mb-1">Compartments</label>
+                <input type="number" min="1" class="form-control" @bind="compartmentCount" />
+            </div>
+            <div class="col-md-2 d-flex align-items-end">
+                <div class="form-check mb-2">
+                    <input type="checkbox" class="form-check-input" id="microwave" @bind="isMicrowaveSafe" />
+                    <label class="form-check-label" for="microwave">Microwave safe</label>
+                </div>
+            </div>
+        }
+
         <div class="col-md-4">
-            <label class="form-label mb-1">Partner Business (Optional)</label>
-            <select class="form-select" @bind="formModel.BusinessID">
-                <option value="">-- Unassigned --</option>
+            <label class="form-label mb-1">Partner Business (only when status is "at business")</label>
+            <select class="form-select" @bind="formModel.BusinessID" disabled="@(formModel.Status != "at business")">
+                <option value="">-- None --</option>
                 @foreach (var b in businesses)
                 {
                     <option value="@b.BusinessID">@b.BusinessID - @b.Name</option>
@@ -70,6 +94,9 @@
             {
                 <button class="btn btn-secondary" @onclick="ClearForm">Cancel</button>
             }
+        </div>
+        <div class="col-12 small text-muted">
+            A new container starts as "in washing". It can be put "at business" only after a passed cleaning cycle (see Cleaning Cycles).
         </div>
     </div>
 </div>
@@ -87,6 +114,7 @@
         <tr>
             <th>ID</th>
             <th>Type</th>
+            <th>Details</th>
             <th>Material</th>
             <th>Volume (ml)</th>
             <th>Purchase Date</th>
@@ -101,14 +129,15 @@
             <tr>
                 <td>@c.ContainerID</td>
                 <td>@c.ContainerType</td>
+                <td>@Details(c)</td>
                 <td>@c.Material</td>
                 <td>@c.Volume</td>
                 <td>@c.PurchaseDate.ToString("dd.MM.yyyy")</td>
-                <td><span class="status-badge @GetStatusBadgeClass(c.Status)">@c.Status</span></td>
-                <td>@(c.PARTNER_BUSINESS != null ? c.PARTNER_BUSINESS.Name : (c.BusinessID.HasValue ? $"ID: {c.BusinessID}" : "-"))</td>
+                <td><span class="status-badge @DbValues.Badge(c.Status)">@c.Status</span></td>
+                <td>@(c.PARTNER_BUSINESS != null ? c.PARTNER_BUSINESS.Name : "-")</td>
                 <td>
                     <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(c)">Edit</button>
-                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(c.ContainerID)">Delete</button>
+                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(c)">Delete</button>
                 </td>
             </tr>
         }
@@ -118,11 +147,26 @@
 @code {
     private List<CONTAINER> containers = new();
     private List<PARTNER_BUSINESS> businesses = new();
-    private CONTAINER formModel = new() { Status = "Available", PurchaseDate = DateTime.Today };
+    private CONTAINER formModel = NewContainer();
+    private bool hasLid = true;
+    private int compartmentCount = 1;
+    private bool isMicrowaveSafe = false;
     private int? editingId = null;
     private string searchText = "";
     private string? message;
     private bool isError = false;
+
+    // a new container starts in washing (C1: it must pass a cleaning cycle first)
+    private static CONTAINER NewContainer()
+    {
+        return new CONTAINER
+        {
+            ContainerType = "cup",
+            Status = "in washing",
+            Volume = 400,
+            PurchaseDate = DateTime.Today
+        };
+    }
 
     protected override void OnInitialized()
     {
@@ -149,7 +193,11 @@
         {
             using var db = new EcoLoopDBEntities();
 
-            var query = db.CONTAINERs.Include(c => c.PARTNER_BUSINESS).AsQueryable();
+            var query = db.CONTAINERs
+                .Include(c => c.PARTNER_BUSINESS)
+                .Include(c => c.CUP)
+                .Include(c => c.FOOD_BOX)
+                .AsQueryable();
 
             if (!string.IsNullOrWhiteSpace(searchText))
             {
@@ -169,20 +217,48 @@
         }
     }
 
+    // details from the CUP or FOOD_BOX table (specialization)
+    private static string Details(CONTAINER c)
+    {
+        if (c.CUP != null)
+        {
+            if (c.CUP.HasLid)
+                return "with lid";
+            return "no lid";
+        }
+        if (c.FOOD_BOX != null)
+        {
+            string text = c.FOOD_BOX.CompartmentCount + " compartment(s)";
+            if (c.FOOD_BOX.IsMicrowaveSafe)
+                text += ", microwave safe";
+            return text;
+        }
+        return "-";
+    }
+
     private void Save()
     {
-        if (string.IsNullOrWhiteSpace(formModel.ContainerType) ||
-            string.IsNullOrWhiteSpace(formModel.Material) ||
-            string.IsNullOrWhiteSpace(formModel.Status))
+        if (string.IsNullOrWhiteSpace(formModel.Material))
         {
-            message = "Please fill in Container Type, Material, and Status.";
+            message = "Please fill in the material.";
             isError = true;
             return;
         }
-
         if (formModel.Volume <= 0)
         {
             message = "Volume must be greater than zero.";
+            isError = true;
+            return;
+        }
+        if (formModel.Status == "at business" && formModel.BusinessID == null)
+        {
+            message = "Please select the partner business where the container is waiting.";
+            isError = true;
+            return;
+        }
+        if (formModel.ContainerType == "food box" && compartmentCount < 1)
+        {
+            message = "A food box has at least one compartment.";
             isError = true;
             return;
         }
@@ -190,34 +266,66 @@
         try
         {
             using var db = new EcoLoopDBEntities();
-            var cleanType = formModel.ContainerType.Trim();
-            var cleanMaterial = formModel.Material.Trim();
-            var cleanStatus = formModel.Status.Trim();
-            var purchaseDate = formModel.PurchaseDate == default ? DateTime.Today : formModel.PurchaseDate;
+            var now = DateTime.Now;
+            // only a container "at business" has a business (CHECK in CONTAINER)
+            int? businessId = null;
+            if (formModel.Status == "at business")
+                businessId = formModel.BusinessID;
 
             if (editingId == null)
             {
-                formModel.ContainerType = cleanType;
-                formModel.Material = cleanMaterial;
-                formModel.Status = cleanStatus;
-                formModel.PurchaseDate = purchaseDate;
-                formModel.ModifiedAt = DateTime.Now;
-                db.CONTAINERs.Add(formModel);
+                var container = new CONTAINER
+                {
+                    ContainerType = formModel.ContainerType,
+                    Material = formModel.Material.Trim(),
+                    Volume = formModel.Volume,
+                    PurchaseDate = formModel.PurchaseDate,
+                    Status = formModel.Status,
+                    BusinessID = businessId,
+                    ModifiedAt = now
+                };
+
+                // the CUP or FOOD_BOX row is saved together with the container
+                // (CUP_TYPE / FOOD_BOX_TYPE triggers check that the type matches)
+                if (container.ContainerType == "cup")
+                    container.CUP = new CUP { HasLid = hasLid, ModifiedAt = now };
+                else
+                    container.FOOD_BOX = new FOOD_BOX { CompartmentCount = compartmentCount, IsMicrowaveSafe = isMicrowaveSafe, ModifiedAt = now };
+
+                db.CONTAINERs.Add(container);
                 db.SaveChanges();
                 ShowInfo("New container added successfully.");
             }
             else
             {
-                var existing = db.CONTAINERs.FirstOrDefault(c => c.ContainerID == editingId);
+                var existing = db.CONTAINERs
+                    .Include(c => c.CUP)
+                    .Include(c => c.FOOD_BOX)
+                    .FirstOrDefault(c => c.ContainerID == editingId);
                 if (existing != null)
                 {
-                    existing.ContainerType = cleanType;
-                    existing.Material = cleanMaterial;
+                    existing.Material = formModel.Material.Trim();
                     existing.Volume = formModel.Volume;
-                    existing.PurchaseDate = purchaseDate;
-                    existing.Status = cleanStatus;
-                    existing.BusinessID = formModel.BusinessID;
-                    existing.ModifiedAt = DateTime.Now;
+                    existing.PurchaseDate = formModel.PurchaseDate;
+                    existing.Status = formModel.Status;
+                    existing.BusinessID = businessId;
+                    existing.ModifiedAt = now;
+
+                    // the type cannot change, only the details of its own subclass
+                    if (existing.ContainerType == "cup")
+                    {
+                        if (existing.CUP == null) existing.CUP = new CUP { ModifiedAt = now };
+                        existing.CUP.HasLid = hasLid;
+                        existing.CUP.ModifiedAt = now;
+                    }
+                    else
+                    {
+                        if (existing.FOOD_BOX == null) existing.FOOD_BOX = new FOOD_BOX { ModifiedAt = now };
+                        existing.FOOD_BOX.CompartmentCount = compartmentCount;
+                        existing.FOOD_BOX.IsMicrowaveSafe = isMicrowaveSafe;
+                        existing.FOOD_BOX.ModifiedAt = now;
+                    }
+
                     db.SaveChanges();
                     ShowInfo("Container updated successfully.");
                 }
@@ -244,14 +352,32 @@
             Status = c.Status,
             BusinessID = c.BusinessID
         };
+        hasLid = true;
+        compartmentCount = 1;
+        isMicrowaveSafe = false;
+        if (c.CUP != null)
+        {
+            hasLid = c.CUP.HasLid;
+        }
+        if (c.FOOD_BOX != null)
+        {
+            compartmentCount = c.FOOD_BOX.CompartmentCount;
+            isMicrowaveSafe = c.FOOD_BOX.IsMicrowaveSafe;
+        }
     }
 
-    private void Delete(int id)
+    // C8: the loans, cleaning cycles and CUP / FOOD_BOX row of the container
+    // are deleted by ON DELETE CASCADE.
+    private async Task Delete(CONTAINER c)
     {
+        bool ok = await JS.InvokeAsync<bool>("confirm",
+            $"Delete container #{c.ContainerID}? Its loans, cleaning cycles and {c.ContainerType} details will also be deleted.");
+        if (!ok) return;
+
         try
         {
             using var db = new EcoLoopDBEntities();
-            var item = db.CONTAINERs.FirstOrDefault(c => c.ContainerID == id);
+            var item = db.CONTAINERs.Find(c.ContainerID);
             if (item != null)
             {
                 db.CONTAINERs.Remove(item);
@@ -275,7 +401,10 @@
     private void ClearForm()
     {
         editingId = null;
-        formModel = new CONTAINER { Status = "Available", PurchaseDate = DateTime.Today };
+        formModel = NewContainer();
+        hasLid = true;
+        compartmentCount = 1;
+        isMicrowaveSafe = false;
     }
 
     private void ShowInfo(string text)
@@ -286,17 +415,7 @@
 
     private void ShowError(Exception ex)
     {
-        message = ex.InnerException?.InnerException?.Message ?? ex.InnerException?.Message ?? ex.Message;
+        message = DbValues.ErrorText(ex);
         isError = true;
     }
-
-    private static string GetStatusBadgeClass(string? status) => (status ?? "").Trim().ToLowerInvariant() switch
-    {
-        "available" => "status-success",
-        "inuse" or "in use" => "status-active",
-        "washing" => "status-warning",
-        "damaged" => "status-danger",
-        "retired" => "status-neutral",
-        _ => "status-neutral"
-    };
 }

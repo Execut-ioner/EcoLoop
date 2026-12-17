@@ -1,7 +1,7 @@
 @page "/partner-businesses"
 @rendermode InteractiveServer
 @using EcoLoopData
-@using System.Data.Entity
+@inject IJSRuntime JS
 
 <h3>Partner Business Management</h3>
 
@@ -20,14 +20,12 @@
         </div>
         <div class="col-md-3">
             <label class="form-label mb-1">Type</label>
-            <input class="form-control" list="businessTypeOptions" placeholder="e.g. Cafe" @bind="formModel.Type" />
-            <datalist id="businessTypeOptions">
-                <option value="Cafe" />
-                <option value="Restaurant" />
-                <option value="Bakery" />
-                <option value="Canteen" />
-                <option value="Market" />
-            </datalist>
+            <select class="form-select" @bind="formModel.Type">
+                @foreach (var t in DbValues.BusinessTypes)
+                {
+                    <option value="@t">@t</option>
+                }
+            </select>
         </div>
         <div class="col-md-3">
             <label class="form-label mb-1">District</label>
@@ -76,6 +74,7 @@
             <th>Address</th>
             <th>Contact Phone</th>
             <th>Join Date</th>
+            <th>Stock</th>
             <th>Actions</th>
         </tr>
     </thead>
@@ -90,9 +89,10 @@
                 <td>@b.Address</td>
                 <td>@b.ContactPhone</td>
                 <td>@b.JoinDate.ToString("dd.MM.yyyy")</td>
+                <td>@StockOf(b.BusinessID)</td>
                 <td>
                     <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(b)">Edit</button>
-                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(b.BusinessID)">Delete</button>
+                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(b)">Delete</button>
                 </td>
             </tr>
         }
@@ -101,7 +101,8 @@
 
 @code {
     private List<PARTNER_BUSINESS> businesses = new();
-    private PARTNER_BUSINESS formModel = new() { JoinDate = DateTime.Today };
+    private List<BUSINESS_STOCK> stock = new();
+    private PARTNER_BUSINESS formModel = new PARTNER_BUSINESS { Type = "cafe", JoinDate = DateTime.Today };
     private int? editingId = null;
     private string searchText = "";
     private string? message;
@@ -131,6 +132,9 @@
             }
 
             businesses = query.OrderByDescending(b => b.BusinessID).ToList();
+
+            // AvailableStock comes from the BUSINESS_STOCK view (C7)
+            stock = db.BUSINESS_STOCK.ToList();
         }
         catch (Exception ex)
         {
@@ -138,10 +142,19 @@
         }
     }
 
+    private int StockOf(int businessId)
+    {
+        foreach (var s in stock)
+        {
+            if (s.BusinessID == businessId)
+                return s.AvailableStock ?? 0;
+        }
+        return 0;
+    }
+
     private void Save()
     {
         if (string.IsNullOrWhiteSpace(formModel.Name) ||
-            string.IsNullOrWhiteSpace(formModel.Type) ||
             string.IsNullOrWhiteSpace(formModel.District) ||
             string.IsNullOrWhiteSpace(formModel.Address) ||
             string.IsNullOrWhiteSpace(formModel.ContactPhone))
@@ -154,20 +167,14 @@
         try
         {
             using var db = new EcoLoopDBEntities();
-            var cleanName = formModel.Name.Trim();
-            var cleanType = formModel.Type.Trim();
-            var cleanDistrict = formModel.District.Trim();
-            var cleanAddress = formModel.Address.Trim();
-            var cleanPhone = formModel.ContactPhone.Trim();
-            var joinDate = formModel.JoinDate == default ? DateTime.Today : formModel.JoinDate;
+            var joinDate = formModel.JoinDate;
 
             if (editingId == null)
             {
-                formModel.Name = cleanName;
-                formModel.Type = cleanType;
-                formModel.District = cleanDistrict;
-                formModel.Address = cleanAddress;
-                formModel.ContactPhone = cleanPhone;
+                formModel.Name = formModel.Name.Trim();
+                formModel.District = formModel.District.Trim();
+                formModel.Address = formModel.Address.Trim();
+                formModel.ContactPhone = formModel.ContactPhone.Trim();
                 formModel.JoinDate = joinDate;
                 formModel.ModifiedAt = DateTime.Now;
                 db.PARTNER_BUSINESS.Add(formModel);
@@ -176,14 +183,14 @@
             }
             else
             {
-                var existing = db.PARTNER_BUSINESS.FirstOrDefault(b => b.BusinessID == editingId);
+                var existing = db.PARTNER_BUSINESS.Find(editingId);
                 if (existing != null)
                 {
-                    existing.Name = cleanName;
-                    existing.Type = cleanType;
-                    existing.District = cleanDistrict;
-                    existing.Address = cleanAddress;
-                    existing.ContactPhone = cleanPhone;
+                    existing.Name = formModel.Name.Trim();
+                    existing.Type = formModel.Type;
+                    existing.District = formModel.District.Trim();
+                    existing.Address = formModel.Address.Trim();
+                    existing.ContactPhone = formModel.ContactPhone.Trim();
                     existing.JoinDate = joinDate;
                     existing.ModifiedAt = DateTime.Now;
                     db.SaveChanges();
@@ -214,19 +221,56 @@
         };
     }
 
-    private void Delete(int id)
+    // C8: delete a business that has loans and containers.
+    // LOAN has two foreign keys to PARTNER_BUSINESS, so SQL Server does not allow
+    // CASCADE there. We do it ourselves in one transaction.
+    // The staff users (APP_USER) of the business are deleted by CASCADE.
+    private async Task Delete(PARTNER_BUSINESS b)
     {
+        bool ok = await JS.InvokeAsync<bool>("confirm",
+            $"Delete {b.Name}? Its loans and staff accounts will also be deleted, and its containers will be sent to washing.");
+        if (!ok) return;
+
         try
         {
             using var db = new EcoLoopDBEntities();
-            var item = db.PARTNER_BUSINESS.FirstOrDefault(b => b.BusinessID == id);
-            if (item != null)
+            using var transaction = db.Database.BeginTransaction();
+
+            // 1. containers waiting at this business go to washing
+            var containers = db.CONTAINERs.Where(x => x.BusinessID == b.BusinessID).ToList();
+            foreach (var container in containers)
             {
-                db.PARTNER_BUSINESS.Remove(item);
-                db.SaveChanges();
-                ShowInfo("Partner business deleted successfully.");
-                LoadList();
+                container.Status = "in washing";
+                container.BusinessID = null;
+                container.ModifiedAt = DateTime.Now;
             }
+
+            // 2. delete the loans of this business (issued or returned here)
+            var loans = db.LOANs
+                .Where(l => l.IssueBusinessID == b.BusinessID || l.ReturnBusinessID == b.BusinessID)
+                .ToList();
+            foreach (var loan in loans)
+            {
+                // a container that is still with the customer also goes to washing
+                if (loan.Status == "open" || loan.Status == "overdue")
+                {
+                    var container = db.CONTAINERs.Find(loan.ContainerID);
+                    container.Status = "in washing";
+                    container.BusinessID = null;
+                    container.ModifiedAt = DateTime.Now;
+                }
+                db.LOANs.Remove(loan);
+            }
+            db.SaveChanges();
+
+            // 3. delete the business
+            var business = db.PARTNER_BUSINESS.Find(b.BusinessID);
+            db.PARTNER_BUSINESS.Remove(business);
+            db.SaveChanges();
+
+            transaction.Commit();
+            ShowInfo("Partner business and related records deleted successfully.");
+            LoadList();
         }
         catch (Exception ex)
         {
@@ -243,7 +287,7 @@
     private void ClearForm()
     {
         editingId = null;
-        formModel = new PARTNER_BUSINESS { JoinDate = DateTime.Today };
+        formModel = new PARTNER_BUSINESS { Type = "cafe", JoinDate = DateTime.Today };
     }
 
     private void ShowInfo(string text)
@@ -254,7 +298,7 @@
 
     private void ShowError(Exception ex)
     {
-        message = ex.InnerException?.InnerException?.Message ?? ex.InnerException?.Message ?? ex.Message;
+        message = DbValues.ErrorText(ex);
         isError = true;
     }
 }

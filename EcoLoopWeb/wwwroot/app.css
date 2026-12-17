@@ -219,6 +219,68 @@ h1:focus {
     border-color: #cbd5e1;
 }
 
+/* Dashboard charts */
+.eco-chart {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.75rem;
+    height: 230px;
+}
+
+.eco-chart-col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    height: 100%;
+}
+
+.eco-chart-value {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--eco-text);
+    margin-bottom: 0.25rem;
+}
+
+.eco-chart-track {
+    flex: 1;
+    width: 100%;
+    max-width: 56px;
+    display: flex;
+    align-items: flex-end;
+}
+
+.eco-chart-bar {
+    width: 100%;
+    background-color: #7dbb98;
+    border-radius: 6px 6px 0 0;
+    display: flex;
+    align-items: flex-end;
+    overflow: hidden;
+    min-height: 2px;
+}
+
+.eco-chart-bar-returned {
+    width: 100%;
+    background-color: var(--eco-green-700);
+}
+
+.eco-chart-label {
+    font-size: 0.75rem;
+    color: var(--eco-muted);
+    margin-top: 0.35rem;
+    white-space: nowrap;
+}
+
+.eco-legend {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    margin-right: 4px;
+    vertical-align: middle;
+}
+
 /* Blazor Validation & Error Boundary */
 .valid.modified:not([type=checkbox]) {
     outline: 1px solid #26b050;
