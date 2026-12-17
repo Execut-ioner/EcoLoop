@@ -2,62 +2,62 @@
 @rendermode InteractiveServer
 @using EcoLoopData
 
-<h3>Müşteri Yönetimi</h3>
+<h3>Customer Management</h3>
 
-@if (!string.IsNullOrEmpty(mesaj))
+@if (!string.IsNullOrEmpty(message))
 {
-    <div class="alert @(hataMi ? "alert-danger" : "alert-success")">@mesaj</div>
+    <div class="alert @(isError ? "alert-danger" : "alert-success")">@message</div>
 }
 
-<!-- Ekleme / Düzenleme Formu -->
+<!-- Create / Edit Form -->
 <div class="card p-3 mb-4">
-    <h5>@(duzenlenenId == null ? "Yeni Müşteri Ekle" : $"Müşteri Düzenle (ID: {duzenlenenId})")</h5>
+    <h5>@(editingId == null ? "Add New Customer" : $"Edit Customer (ID: {editingId})")</h5>
     <div class="row g-2">
         <div class="col-md-3">
-            <input class="form-control" placeholder="Ad" @bind="formModel.FirstName" />
+            <input class="form-control" placeholder="First Name" @bind="formModel.FirstName" />
         </div>
         <div class="col-md-3">
-            <input class="form-control" placeholder="Soyad" @bind="formModel.LastName" />
+            <input class="form-control" placeholder="Last Name" @bind="formModel.LastName" />
         </div>
         <div class="col-md-3">
-            <input class="form-control" placeholder="E-posta" @bind="formModel.Email" />
+            <input class="form-control" placeholder="Email" @bind="formModel.Email" />
         </div>
         <div class="col-md-3">
-            <input class="form-control" placeholder="Telefon" @bind="formModel.Phone" />
+            <input class="form-control" placeholder="Phone" @bind="formModel.Phone" />
         </div>
         <div class="col-md-3">
-            <input type="number" step="0.01" class="form-control" placeholder="Depozito Bakiyesi" @bind="formModel.DepositBalance" />
+            <input type="number" step="0.01" class="form-control" placeholder="Deposit Balance" @bind="formModel.DepositBalance" />
         </div>
         <div class="col-md-9 d-flex gap-2">
-            <button class="btn btn-primary" @onclick="Kaydet">
-                @(duzenlenenId == null ? "Ekle" : "Güncelle")
+            <button class="btn btn-primary" @onclick="Save">
+                @(editingId == null ? "Add" : "Update")
             </button>
-            @if (duzenlenenId != null)
+            @if (editingId != null)
             {
-                <button class="btn btn-secondary" @onclick="FormuTemizle">İptal</button>
+                <button class="btn btn-secondary" @onclick="ClearForm">Cancel</button>
             }
         </div>
     </div>
 </div>
 
-<!-- LINQ ile Arama -->
+<!-- Search -->
 <div class="mb-3 d-flex gap-2">
-    <input class="form-control w-50" placeholder="Ad, soyad veya e-posta ile ara..." @bind="aramaMetni" />
-    <button class="btn btn-outline-primary" @onclick="ListeyiYukle">Ara</button>
-    <button class="btn btn-outline-secondary" @onclick="AramayiTemizle">Temizle</button>
+    <input class="form-control w-50" placeholder="Search by first name, last name, or email..." @bind="searchText" />
+    <button class="btn btn-outline-primary" @onclick="LoadList">Search</button>
+    <button class="btn btn-outline-secondary" @onclick="ClearSearch">Clear</button>
 </div>
 
-<!-- Müşteri Tablosu -->
+<!-- Customers Table -->
 <table class="table table-striped table-bordered">
     <thead class="table-dark">
         <tr>
             <th>ID</th>
-            <th>Ad Soyad</th>
-            <th>E-posta</th>
-            <th>Telefon</th>
-            <th>Bakiye</th>
-            <th>Kayıt Tarihi</th>
-            <th>İşlemler</th>
+            <th>Full Name</th>
+            <th>Email</th>
+            <th>Phone</th>
+            <th>Balance</th>
+            <th>Registration Date</th>
+            <th>Actions</th>
         </tr>
     </thead>
     <tbody>
@@ -68,11 +68,11 @@
                 <td>@c.FirstName @c.LastName</td>
                 <td>@c.Email</td>
                 <td>@c.Phone</td>
-                <td>@c.DepositBalance.ToString("N2") ₺</td>
+                <td>@c.DepositBalance.ToString("N2")</td>
                 <td>@c.RegistrationDate.ToString("dd.MM.yyyy")</td>
                 <td>
-                    <button class="btn btn-sm btn-warning me-1" @onclick="() => DuzenleSec(c)">Düzenle</button>
-                    <button class="btn btn-sm btn-danger" @onclick="() => Sil(c.CustomerID)">Sil</button>
+                    <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(c)">Edit</button>
+                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(c.CustomerID)">Delete</button>
                 </td>
             </tr>
         }
@@ -82,81 +82,81 @@
 @code {
     private List<CUSTOMER> customers = new();
     private CUSTOMER formModel = new();
-    private int? duzenlenenId = null;
-    private string aramaMetni = "";
-    private string? mesaj;
-    private bool hataMi = false;
+    private int? editingId = null;
+    private string searchText = "";
+    private string? message;
+    private bool isError = false;
 
     protected override void OnInitialized()
     {
-        ListeyiYukle();
+        LoadList();
     }
 
-    private void ListeyiYukle()
+    private void LoadList()
     {
         try
         {
             using var db = new EcoLoopDBEntities();
-            var sorgu = db.CUSTOMERs.AsQueryable();
+            var query = db.CUSTOMERs.AsQueryable();
 
-            if (!string.IsNullOrWhiteSpace(aramaMetni))
+            if (!string.IsNullOrWhiteSpace(searchText))
             {
-                var aranan = aramaMetni.Trim();
-                sorgu = sorgu.Where(c =>
-                    (c.FirstName + " " + c.LastName).Contains(aranan) ||
-                    c.Email.Contains(aranan));
+                var term = searchText.Trim();
+                query = query.Where(c =>
+                    ((c.FirstName ?? "") + " " + (c.LastName ?? "")).Contains(term) ||
+                    c.Email.Contains(term));
             }
 
-            customers = sorgu.OrderByDescending(c => c.CustomerID).ToList();
+            customers = query.OrderByDescending(c => c.CustomerID).ToList();
         }
         catch (Exception ex)
         {
-            HataGoster(ex);
+            ShowError(ex);
         }
     }
 
-    private void Kaydet()
+    private void Save()
     {
         try
         {
             using var db = new EcoLoopDBEntities();
 
-            if (duzenlenenId == null)
+            if (editingId == null)
             {
                 formModel.RegistrationDate = DateTime.Now;
                 formModel.ModifiedAt = DateTime.Now;
                 db.CUSTOMERs.Add(formModel);
                 db.SaveChanges();
-                BilgiGoster("Yeni müşteri eklendi.");
+                ShowInfo("New customer added successfully.");
             }
             else
             {
-                var mevcut = db.CUSTOMERs.FirstOrDefault(c => c.CustomerID == duzenlenenId);
-                if (mevcut != null)
+                var existing = db.CUSTOMERs.FirstOrDefault(c => c.CustomerID == editingId);
+                if (existing != null)
                 {
-                    mevcut.FirstName = formModel.FirstName;
-                    mevcut.LastName = formModel.LastName;
-                    mevcut.Email = formModel.Email;
-                    mevcut.Phone = formModel.Phone;
-                    mevcut.DepositBalance = formModel.DepositBalance;
-                    mevcut.ModifiedAt = DateTime.Now;
+                    existing.FirstName = formModel.FirstName;
+                    existing.LastName = formModel.LastName;
+                    existing.Email = formModel.Email;
+                    existing.Phone = formModel.Phone;
+                    existing.DepositBalance = formModel.DepositBalance;
+                    existing.ModifiedAt = DateTime.Now;
                     db.SaveChanges();
-                    BilgiGoster("Müşteri güncellendi.");
+                    ShowInfo("Customer updated successfully.");
                 }
             }
 
-            FormuTemizle();
-            ListeyiYukle();
+            ClearForm();
+            LoadList();
         }
         catch (Exception ex)
         {
-            HataGoster(ex);
+            ShowError(ex);
         }
     }
 
-    private void DuzenleSec(CUSTOMER c)
+    private void SelectForEdit(CUSTOMER c)
     {
-        duzenlenenId = c.CustomerID;
+        editingId = c.CustomerID;
         formModel = new CUSTOMER
         {
             FirstName = c.FirstName,
@@ -167,47 +167,47 @@
         };
     }
 
-    private void Sil(int id)
+    private void Delete(int id)
     {
         try
         {
             using var db = new EcoLoopDBEntities();
-            var silinecek = db.CUSTOMERs.FirstOrDefault(c => c.CustomerID == id);
-            if (silinecek != null)
+            var item = db.CUSTOMERs.FirstOrDefault(c => c.CustomerID == id);
+            if (item != null)
             {
-                db.CUSTOMERs.Remove(silinecek);
+                db.CUSTOMERs.Remove(item);
                 db.SaveChanges();
-                BilgiGoster("Müşteri silindi.");
-                ListeyiYukle();
+                ShowInfo("Customer deleted successfully.");
+                LoadList();
             }
         }
         catch (Exception ex)
         {
-            HataGoster(ex);
+            ShowError(ex);
         }
     }
 
-    private void AramayiTemizle()
+    private void ClearSearch()
     {
-        aramaMetni = "";
-        ListeyiYukle();
+        searchText = "";
+        LoadList();
     }
 
-    private void FormuTemizle()
+    private void ClearForm()
     {
-        duzenlenenId = null;
+        editingId = null;
         formModel = new CUSTOMER();
     }
 
-    private void BilgiGoster(string text)
+    private void ShowInfo(string text)
     {
-        mesaj = text;
-        hataMi = false;
+        message = text;
+        isError = false;
     }
 
-    private void HataGoster(Exception ex)
+    private void ShowError(Exception ex)
     {
-        mesaj = ex.InnerException?.InnerException?.Message ?? ex.InnerException?.Message ?? ex.Message;
-        hataMi = true;
+        message = ex.InnerException?.InnerException?.Message ?? ex.InnerException?.Message ?? ex.Message;
+        isError = true;
     }
 }

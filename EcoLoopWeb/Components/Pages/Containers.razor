@@ -1,0 +1,302 @@
+@page "/containers"
+@rendermode InteractiveServer
+@using EcoLoopData
+@using System.Data.Entity
+
+<h3>Container Management</h3>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(isError ? "alert-danger" : "alert-success")">@message</div>
+}
+
+<!-- Create / Edit Form -->
+<div class="card p-3 mb-4">
+    <h5>@(editingId == null ? "Add New Container" : $"Edit Container (ID: {editingId})")</h5>
+    <div class="row g-2">
+        <div class="col-md-3">
+            <label class="form-label mb-1">Container Type</label>
+            <input class="form-control" list="containerTypeOptions" placeholder="e.g. Cup" @bind="formModel.ContainerType" />
+            <datalist id="containerTypeOptions">
+                <option value="Cup" />
+                <option value="FoodBox" />
+            </datalist>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label mb-1">Material</label>
+            <input class="form-control" list="materialOptions" placeholder="e.g. Polypropylene" @bind="formModel.Material" />
+            <datalist id="materialOptions">
+                <option value="Polypropylene" />
+                <option value="Stainless Steel" />
+                <option value="Glass" />
+                <option value="Silicone" />
+            </datalist>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label mb-1">Volume (ml)</label>
+            <input type="number" class="form-control" @bind="formModel.Volume" />
+        </div>
+        <div class="col-md-2">
+            <label class="form-label mb-1">Purchase Date</label>
+            <input type="date" class="form-control" @bind="formModel.PurchaseDate" />
+        </div>
+        <div class="col-md-2">
+            <label class="form-label mb-1">Status</label>
+            <input class="form-control" list="containerStatusOptions" placeholder="e.g. Available" @bind="formModel.Status" />
+            <datalist id="containerStatusOptions">
+                <option value="Available" />
+                <option value="InUse" />
+                <option value="Washing" />
+                <option value="Damaged" />
+                <option value="Retired" />
+            </datalist>
+        </div>
+
+        <div class="col-md-4">
+            <label class="form-label mb-1">Partner Business (Optional)</label>
+            <select class="form-select" @bind="formModel.BusinessID">
+                <option value="">-- Unassigned --</option>
+                @foreach (var b in businesses)
+                {
+                    <option value="@b.BusinessID">@b.BusinessID - @b.Name</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3 d-flex align-items-end gap-2">
+            <button class="btn btn-primary w-100" @onclick="Save">
+                @(editingId == null ? "Add" : "Update")
+            </button>
+            @if (editingId != null)
+            {
+                <button class="btn btn-secondary" @onclick="ClearForm">Cancel</button>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Search -->
+<div class="mb-3 d-flex gap-2">
+    <input class="form-control w-50" placeholder="Search by type, material, status, or partner business..." @bind="searchText" />
+    <button class="btn btn-outline-primary" @onclick="LoadList">Search</button>
+    <button class="btn btn-outline-secondary" @onclick="ClearSearch">Clear</button>
+</div>
+
+<!-- Containers Table -->
+<table class="table table-striped table-bordered table-sm align-middle">
+    <thead class="table-dark">
+        <tr>
+            <th>ID</th>
+            <th>Type</th>
+            <th>Material</th>
+            <th>Volume (ml)</th>
+            <th>Purchase Date</th>
+            <th>Status</th>
+            <th>Partner Business</th>
+            <th>Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var c in containers)
+        {
+            <tr>
+                <td>@c.ContainerID</td>
+                <td>@c.ContainerType</td>
+                <td>@c.Material</td>
+                <td>@c.Volume</td>
+                <td>@c.PurchaseDate.ToString("dd.MM.yyyy")</td>
+                <td><span class="status-badge @GetStatusBadgeClass(c.Status)">@c.Status</span></td>
+                <td>@(c.PARTNER_BUSINESS != null ? c.PARTNER_BUSINESS.Name : (c.BusinessID.HasValue ? $"ID: {c.BusinessID}" : "-"))</td>
+                <td>
+                    <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(c)">Edit</button>
+                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(c.ContainerID)">Delete</button>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<CONTAINER> containers = new();
+    private List<PARTNER_BUSINESS> businesses = new();
+    private CONTAINER formModel = new() { Status = "Available", PurchaseDate = DateTime.Today };
+    private int? editingId = null;
+    private string searchText = "";
+    private string? message;
+    private bool isError = false;
+
+    protected override void OnInitialized()
+    {
+        LoadBusinesses();
+        LoadList();
+    }
+
+    private void LoadBusinesses()
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            businesses = db.PARTNER_BUSINESS.OrderBy(b => b.Name).ToList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void LoadList()
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+
+            var query = db.CONTAINERs.Include(c => c.PARTNER_BUSINESS).AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(searchText))
+            {
+                var term = searchText.Trim();
+                query = query.Where(c =>
+                    c.ContainerType.Contains(term) ||
+                    c.Material.Contains(term) ||
+                    c.Status.Contains(term) ||
+                    (c.PARTNER_BUSINESS != null && c.PARTNER_BUSINESS.Name.Contains(term)));
+            }
+
+            containers = query.OrderByDescending(c => c.ContainerID).ToList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void Save()
+    {
+        if (string.IsNullOrWhiteSpace(formModel.ContainerType) ||
+            string.IsNullOrWhiteSpace(formModel.Material) ||
+            string.IsNullOrWhiteSpace(formModel.Status))
+        {
+            message = "Please fill in Container Type, Material, and Status.";
+            isError = true;
+            return;
+        }
+
+        if (formModel.Volume <= 0)
+        {
+            message = "Volume must be greater than zero.";
+            isError = true;
+            return;
+        }
+
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            var cleanType = formModel.ContainerType.Trim();
+            var cleanMaterial = formModel.Material.Trim();
+            var cleanStatus = formModel.Status.Trim();
+            var purchaseDate = formModel.PurchaseDate == default ? DateTime.Today : formModel.PurchaseDate;
+
+            if (editingId == null)
+            {
+                formModel.ContainerType = cleanType;
+                formModel.Material = cleanMaterial;
+                formModel.Status = cleanStatus;
+                formModel.PurchaseDate = purchaseDate;
+                formModel.ModifiedAt = DateTime.Now;
+                db.CONTAINERs.Add(formModel);
+                db.SaveChanges();
+                ShowInfo("New container added successfully.");
+            }
+            else
+            {
+                var existing = db.CONTAINERs.FirstOrDefault(c => c.ContainerID == editingId);
+                if (existing != null)
+                {
+                    existing.ContainerType = cleanType;
+                    existing.Material = cleanMaterial;
+                    existing.Volume = formModel.Volume;
+                    existing.PurchaseDate = purchaseDate;
+                    existing.Status = cleanStatus;
+                    existing.BusinessID = formModel.BusinessID;
+                    existing.ModifiedAt = DateTime.Now;
+                    db.SaveChanges();
+                    ShowInfo("Container updated successfully.");
+                }
+            }
+
+            ClearForm();
+            LoadList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void SelectForEdit(CONTAINER c)
+    {
+        editingId = c.ContainerID;
+        formModel = new CONTAINER
+        {
+            ContainerType = c.ContainerType,
+            Material = c.Material,
+            Volume = c.Volume,
+            PurchaseDate = c.PurchaseDate,
+            Status = c.Status,
+            BusinessID = c.BusinessID
+        };
+    }
+
+    private void Delete(int id)
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            var item = db.CONTAINERs.FirstOrDefault(c => c.ContainerID == id);
+            if (item != null)
+            {
+                db.CONTAINERs.Remove(item);
+                db.SaveChanges();
+                ShowInfo("Container deleted successfully.");
+                LoadList();
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void ClearSearch()
+    {
+        searchText = "";
+        LoadList();
+    }
+
+    private void ClearForm()
+    {
+        editingId = null;
+        formModel = new CONTAINER { Status = "Available", PurchaseDate = DateTime.Today };
+    }
+
+    private void ShowInfo(string text)
+    {
+        message = text;
+        isError = false;
+    }
+
+    private void ShowError(Exception ex)
+    {
+        message = ex.InnerException?.InnerException?.Message ?? ex.InnerException?.Message ?? ex.Message;
+        isError = true;
+    }
+
+    private static string GetStatusBadgeClass(string? status) => (status ?? "").Trim().ToLowerInvariant() switch
+    {
+        "available" => "status-success",
+        "inuse" or "in use" => "status-active",
+        "washing" => "status-warning",
+        "damaged" => "status-danger",
+        "retired" => "status-neutral",
+        _ => "status-neutral"
+    };
+}

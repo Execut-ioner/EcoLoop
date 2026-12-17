@@ -24,19 +24,32 @@
                 }
             </select>
         </div>
-        <div class="col-md-2">
-            <label class="form-label mb-1">Container ID</label>
-            <input type="number" class="form-control" @bind="formModel.ContainerID" />
+        <div class="col-md-4">
+            <label class="form-label mb-1">Container</label>
+            <select class="form-select" @bind="formModel.ContainerID">
+                <option value="0">-- Select Container --</option>
+                @foreach (var c in containers)
+                {
+                    <option value="@c.ContainerID">#@c.ContainerID - @c.ContainerType (@c.Material, @c.Volume ml - @c.Status)</option>
+                }
+            </select>
         </div>
-        <div class="col-md-2">
-            <label class="form-label mb-1">Issue Business ID</label>
-            <input type="number" class="form-control" @bind="formModel.IssueBusinessID" />
+        <div class="col-md-4">
+            <label class="form-label mb-1">Issue Business</label>
+            <select class="form-select" @bind="formModel.IssueBusinessID">
+                <option value="0">-- Select Issue Business --</option>
+                @foreach (var b in businesses)
+                {
+                    <option value="@b.BusinessID">@b.BusinessID - @b.Name (@b.District)</option>
+                }
+            </select>
         </div>
-        <div class="col-md-2">
+
+        <div class="col-md-3">
             <label class="form-label mb-1">Deposit Amount</label>
             <input type="number" step="0.01" class="form-control" @bind="formModel.DepositAmount" />
         </div>
-        <div class="col-md-2">
+        <div class="col-md-3">
             <label class="form-label mb-1">Status</label>
             <input class="form-control" list="statusOptions" placeholder="e.g. Active" @bind="formModel.Status" />
             <datalist id="statusOptions">
@@ -48,15 +61,22 @@
         </div>
 
         <!-- Return Fields (Optional) -->
-        <div class="col-md-2">
-            <label class="form-label mb-1">Return Business ID</label>
-            <input type="number" class="form-control" @bind="formModel.ReturnBusinessID" />
+        <div class="col-md-3">
+            <label class="form-label mb-1">Return Business (Optional)</label>
+            <select class="form-select" @bind="formModel.ReturnBusinessID">
+                <option value="">-- None --</option>
+                @foreach (var b in businesses)
+                {
+                    <option value="@b.BusinessID">@b.BusinessID - @b.Name (@b.District)</option>
+                }
+            </select>
         </div>
         <div class="col-md-3">
             <label class="form-label mb-1">Return Date</label>
             <input type="datetime-local" class="form-control" @bind="formModel.ReturnDateTime" />
         </div>
-        <div class="col-md-3">
+
+        <div class="col-md-4">
             <label class="form-label mb-1">Return Condition</label>
             <input class="form-control" list="conditionOptions" placeholder="Optional" @bind="formModel.ReturnCondition" />
             <datalist id="conditionOptions">
@@ -65,11 +85,11 @@
                 <option value="Lost" />
             </datalist>
         </div>
-        <div class="col-md-2">
+        <div class="col-md-4">
             <label class="form-label mb-1">Refund Amount</label>
             <input type="number" step="0.01" class="form-control" @bind="formModel.RefundAmount" />
         </div>
-        <div class="col-md-2 d-flex align-items-end gap-2">
+        <div class="col-md-4 d-flex align-items-end gap-2">
             <button class="btn btn-primary w-100" @onclick="Save">
                 @(editingId == null ? "Add" : "Update")
             </button>
@@ -83,7 +103,7 @@
 
 <!-- Search -->
 <div class="mb-3 d-flex gap-2">
-    <input class="form-control w-50" placeholder="Search by customer name or status..." @bind="searchText" />
+    <input class="form-control w-50" placeholder="Search by customer, container, business, or status..." @bind="searchText" />
     <button class="btn btn-outline-primary" @onclick="LoadList">Search</button>
     <button class="btn btn-outline-secondary" @onclick="ClearSearch">Clear</button>
 </div>
@@ -94,11 +114,12 @@
         <tr>
             <th>ID</th>
             <th>Customer</th>
-            <th>Container ID</th>
+            <th>Container</th>
             <th>Issue Business</th>
             <th>Borrow Date</th>
             <th>Deposit</th>
             <th>Status</th>
+            <th>Return Business</th>
             <th>Return Date</th>
             <th>Return Condition</th>
             <th>Refund</th>
@@ -111,11 +132,12 @@
             <tr>
                 <td>@l.LoanID</td>
                 <td>@(l.CUSTOMER != null ? $"{l.CUSTOMER.FirstName} {l.CUSTOMER.LastName}" : $"ID: {l.CustomerID}")</td>
-                <td>@l.ContainerID</td>
-                <td>@l.IssueBusinessID</td>
+                <td>@(l.CONTAINER != null ? $"#{l.ContainerID} - {l.CONTAINER.ContainerType} ({l.CONTAINER.Volume} ml)" : $"ID: {l.ContainerID}")</td>
+                <td>@(l.PARTNER_BUSINESS != null ? l.PARTNER_BUSINESS.Name : $"ID: {l.IssueBusinessID}")</td>
                 <td>@l.BorrowDateTime.ToString("dd.MM.yyyy HH:mm")</td>
                 <td>@l.DepositAmount.ToString("N2")</td>
-                <td><span class="badge bg-info text-dark">@l.Status</span></td>
+                <td><span class="status-badge @GetStatusBadgeClass(l.Status)">@l.Status</span></td>
+                <td>@(l.PARTNER_BUSINESS1 != null ? l.PARTNER_BUSINESS1.Name : (l.ReturnBusinessID.HasValue ? $"ID: {l.ReturnBusinessID}" : "-"))</td>
                 <td>@(l.ReturnDateTime?.ToString("dd.MM.yyyy HH:mm") ?? "-")</td>
                 <td>@(l.ReturnCondition ?? "-")</td>
                 <td>@(l.RefundAmount.HasValue ? l.RefundAmount.Value.ToString("N2") : "-")</td>
@@ -131,6 +153,8 @@
 @code {
     private List<LOAN> loans = new();
     private List<CUSTOMER> customers = new();
+    private List<CONTAINER> containers = new();
+    private List<PARTNER_BUSINESS> businesses = new();
     private LOAN formModel = new() { Status = "Active" };
     private int? editingId = null;
     private string searchText = "";
@@ -139,16 +163,18 @@
 
     protected override void OnInitialized()
     {
-        LoadCustomers();
+        LoadLookups();
         LoadList();
     }
 
-    private void LoadCustomers()
+    private void LoadLookups()
     {
         try
         {
             using var db = new EcoLoopDBEntities();
             customers = db.CUSTOMERs.OrderBy(c => c.FirstName).ToList();
+            containers = db.CONTAINERs.OrderBy(c => c.ContainerID).ToList();
+            businesses = db.PARTNER_BUSINESS.OrderBy(b => b.Name).ToList();
         }
         catch (Exception ex)
         {
@@ -162,14 +188,22 @@
         {
             using var db = new EcoLoopDBEntities();
 
-            var query = db.LOANs.Include(l => l.CUSTOMER).AsQueryable();
+            var query = db.LOANs
+                .Include(l => l.CUSTOMER)
+                .Include(l => l.CONTAINER)
+                .Include(l => l.PARTNER_BUSINESS)
+                .Include(l => l.PARTNER_BUSINESS1)
+                .AsQueryable();
 
             if (!string.IsNullOrWhiteSpace(searchText))
             {
                 var term = searchText.Trim();
                 query = query.Where(l =>
                     ((l.CUSTOMER.FirstName ?? "") + " " + (l.CUSTOMER.LastName ?? "")).Contains(term) ||
-                    l.Status.Contains(term));
+                    l.Status.Contains(term) ||
+                    (l.CONTAINER != null && l.CONTAINER.ContainerType.Contains(term)) ||
+                    (l.PARTNER_BUSINESS != null && l.PARTNER_BUSINESS.Name.Contains(term)) ||
+                    (l.PARTNER_BUSINESS1 != null && l.PARTNER_BUSINESS1.Name.Contains(term)));
             }
 
             loans = query.OrderByDescending(l => l.LoanID).ToList();
@@ -185,6 +219,20 @@
         if (formModel.CustomerID <= 0)
         {
             message = "Please select a customer.";
+            isError = true;
+            return;
+        }
+
+        if (formModel.ContainerID <= 0)
+        {
+            message = "Please select a container.";
+            isError = true;
+            return;
+        }
+
+        if (formModel.IssueBusinessID <= 0)
+        {
+            message = "Please select an issue business.";
             isError = true;
             return;
         }
@@ -292,4 +340,12 @@
         message = ex.InnerException?.InnerException?.Message ?? ex.InnerException?.Message ?? ex.Message;
         isError = true;
     }
+
+    private static string GetStatusBadgeClass(string? status) => (status ?? "").Trim().ToLowerInvariant() switch
+    {
+        "active" => "status-active",
+        "returned" => "status-success",
+        "overdue" or "lost" => "status-danger",
+        _ => "status-neutral"
+    };
 }

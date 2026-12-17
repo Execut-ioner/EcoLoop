@@ -1,6 +1,9 @@
 ﻿<div class="top-row ps-3 navbar navbar-dark">
     <div class="container-fluid">
-        <a class="navbar-brand" href="">EcoLoopWeb</a>
+        <a class="navbar-brand" href="">
+            <span class="eco-brand-badge" aria-hidden="true">E</span>
+            <span>EcoLoop</span>
+        </a>
     </div>
 </div>
 
@@ -8,33 +11,40 @@
 
 <div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
     <nav class="nav flex-column">
+        <div class="eco-nav-section-label">Overview</div>
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Home
+                <span class="bi bi-dashboard-nav-menu" aria-hidden="true"></span> Dashboard
             </NavLink>
         </div>
 
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="counter">
-                <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> Counter
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="weather">
-                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Weather
-            </NavLink>
-        </div>
+        <div class="eco-nav-section-label">Management</div>
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="customers">
-                <span class="bi bi-people-fill" aria-hidden="true"></span> Customers
+                <span class="bi bi-customers-nav-menu" aria-hidden="true"></span> Customers
             </NavLink>
         </div>
         <div class="nav-item px-3">
+            <NavLink class="nav-link" href="containers">
+                <span class="bi bi-containers-nav-menu" aria-hidden="true"></span> Containers
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="partner-businesses">
+                <span class="bi bi-businesses-nav-menu" aria-hidden="true"></span> Partner Businesses
+            </NavLink>
+        </div>
+
+        <div class="eco-nav-section-label">Operations</div>
+        <div class="nav-item px-3">
             <NavLink class="nav-link" href="loans">
-                <span class="bi bi-arrow-left-right" aria-hidden="true"></span> Loan Transactions
+                <span class="bi bi-loans-nav-menu" aria-hidden="true"></span> Loan Transactions
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="deposit-transactions">
+                <span class="bi bi-deposits-nav-menu" aria-hidden="true"></span> Deposit Transactions
             </NavLink>
         </div>
     </nav>
 </div>
-

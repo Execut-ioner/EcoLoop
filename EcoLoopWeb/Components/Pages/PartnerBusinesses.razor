@@ -1,0 +1,260 @@
+@page "/partner-businesses"
+@rendermode InteractiveServer
+@using EcoLoopData
+@using System.Data.Entity
+
+<h3>Partner Business Management</h3>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(isError ? "alert-danger" : "alert-success")">@message</div>
+}
+
+<!-- Create / Edit Form -->
+<div class="card p-3 mb-4">
+    <h5>@(editingId == null ? "Add New Partner Business" : $"Edit Partner Business (ID: {editingId})")</h5>
+    <div class="row g-2">
+        <div class="col-md-4">
+            <label class="form-label mb-1">Business Name</label>
+            <input class="form-control" placeholder="e.g. Green Bean Cafe" @bind="formModel.Name" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label mb-1">Type</label>
+            <input class="form-control" list="businessTypeOptions" placeholder="e.g. Cafe" @bind="formModel.Type" />
+            <datalist id="businessTypeOptions">
+                <option value="Cafe" />
+                <option value="Restaurant" />
+                <option value="Bakery" />
+                <option value="Canteen" />
+                <option value="Market" />
+            </datalist>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label mb-1">District</label>
+            <input class="form-control" placeholder="District" @bind="formModel.District" />
+        </div>
+        <div class="col-md-2">
+            <label class="form-label mb-1">Join Date</label>
+            <input type="date" class="form-control" @bind="formModel.JoinDate" />
+        </div>
+
+        <div class="col-md-6">
+            <label class="form-label mb-1">Address</label>
+            <input class="form-control" placeholder="Full street address" @bind="formModel.Address" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label mb-1">Contact Phone</label>
+            <input class="form-control" placeholder="Phone number" @bind="formModel.ContactPhone" />
+        </div>
+        <div class="col-md-3 d-flex align-items-end gap-2">
+            <button class="btn btn-primary w-100" @onclick="Save">
+                @(editingId == null ? "Add" : "Update")
+            </button>
+            @if (editingId != null)
+            {
+                <button class="btn btn-secondary" @onclick="ClearForm">Cancel</button>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Search -->
+<div class="mb-3 d-flex gap-2">
+    <input class="form-control w-50" placeholder="Search by name, type, district, or address..." @bind="searchText" />
+    <button class="btn btn-outline-primary" @onclick="LoadList">Search</button>
+    <button class="btn btn-outline-secondary" @onclick="ClearSearch">Clear</button>
+</div>
+
+<!-- Partner Businesses Table -->
+<table class="table table-striped table-bordered table-sm align-middle">
+    <thead class="table-dark">
+        <tr>
+            <th>ID</th>
+            <th>Name</th>
+            <th>Type</th>
+            <th>District</th>
+            <th>Address</th>
+            <th>Contact Phone</th>
+            <th>Join Date</th>
+            <th>Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var b in businesses)
+        {
+            <tr>
+                <td>@b.BusinessID</td>
+                <td>@b.Name</td>
+                <td><span class="status-badge status-success">@b.Type</span></td>
+                <td>@b.District</td>
+                <td>@b.Address</td>
+                <td>@b.ContactPhone</td>
+                <td>@b.JoinDate.ToString("dd.MM.yyyy")</td>
+                <td>
+                    <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(b)">Edit</button>
+                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(b.BusinessID)">Delete</button>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<PARTNER_BUSINESS> businesses = new();
+    private PARTNER_BUSINESS formModel = new() { JoinDate = DateTime.Today };
+    private int? editingId = null;
+    private string searchText = "";
+    private string? message;
+    private bool isError = false;
+
+    protected override void OnInitialized()
+    {
+        LoadList();
+    }
+
+    private void LoadList()
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+
+            var query = db.PARTNER_BUSINESS.AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(searchText))
+            {
+                var term = searchText.Trim();
+                query = query.Where(b =>
+                    b.Name.Contains(term) ||
+                    b.Type.Contains(term) ||
+                    b.District.Contains(term) ||
+                    b.Address.Contains(term));
+            }
+
+            businesses = query.OrderByDescending(b => b.BusinessID).ToList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void Save()
+    {
+        if (string.IsNullOrWhiteSpace(formModel.Name) ||
+            string.IsNullOrWhiteSpace(formModel.Type) ||
+            string.IsNullOrWhiteSpace(formModel.District) ||
+            string.IsNullOrWhiteSpace(formModel.Address) ||
+            string.IsNullOrWhiteSpace(formModel.ContactPhone))
+        {
+            message = "Please fill in all required partner business fields.";
+            isError = true;
+            return;
+        }
+
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            var cleanName = formModel.Name.Trim();
+            var cleanType = formModel.Type.Trim();
+            var cleanDistrict = formModel.District.Trim();
+            var cleanAddress = formModel.Address.Trim();
+            var cleanPhone = formModel.ContactPhone.Trim();
+            var joinDate = formModel.JoinDate == default ? DateTime.Today : formModel.JoinDate;
+
+            if (editingId == null)
+            {
+                formModel.Name = cleanName;
+                formModel.Type = cleanType;
+                formModel.District = cleanDistrict;
+                formModel.Address = cleanAddress;
+                formModel.ContactPhone = cleanPhone;
+                formModel.JoinDate = joinDate;
+                formModel.ModifiedAt = DateTime.Now;
+                db.PARTNER_BUSINESS.Add(formModel);
+                db.SaveChanges();
+                ShowInfo("New partner business added successfully.");
+            }
+            else
+            {
+                var existing = db.PARTNER_BUSINESS.FirstOrDefault(b => b.BusinessID == editingId);
+                if (existing != null)
+                {
+                    existing.Name = cleanName;
+                    existing.Type = cleanType;
+                    existing.District = cleanDistrict;
+                    existing.Address = cleanAddress;
+                    existing.ContactPhone = cleanPhone;
+                    existing.JoinDate = joinDate;
+                    existing.ModifiedAt = DateTime.Now;
+                    db.SaveChanges();
+                    ShowInfo("Partner business updated successfully.");
+                }
+            }
+
+            ClearForm();
+            LoadList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void SelectForEdit(PARTNER_BUSINESS b)
+    {
+        editingId = b.BusinessID;
+        formModel = new PARTNER_BUSINESS
+        {
+            Name = b.Name,
+            Type = b.Type,
+            District = b.District,
+            Address = b.Address,
+            ContactPhone = b.ContactPhone,
+            JoinDate = b.JoinDate
+        };
+    }
+
+    private void Delete(int id)
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            var item = db.PARTNER_BUSINESS.FirstOrDefault(b => b.BusinessID == id);
+            if (item != null)
+            {
+                db.PARTNER_BUSINESS.Remove(item);
+                db.SaveChanges();
+                ShowInfo("Partner business deleted successfully.");
+                LoadList();
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void ClearSearch()
+    {
+        searchText = "";
+        LoadList();
+    }
+
+    private void ClearForm()
+    {
+        editingId = null;
+        formModel = new PARTNER_BUSINESS { JoinDate = DateTime.Today };
+    }
+
+    private void ShowInfo(string text)
+    {
+        message = text;
+        isError = false;
+    }
+
+    private void ShowError(Exception ex)
+    {
+        message = ex.InnerException?.InnerException?.Message ?? ex.InnerException?.Message ?? ex.Message;
+        isError = true;
+    }
+}

@@ -1,43 +1,293 @@
 ﻿@page "/"
+@rendermode InteractiveServer
 @using EcoLoopData
+@using System.Data.Entity
 
-<h3>EcoLoop Bağlantı Testi</h3>
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="mb-1 fw-bold eco-page-title">EcoLoop Dashboard</h3>
+        <p class="text-muted mb-0">Reusable container operations, deposits, and recent loan activity.</p>
+    </div>
+    <button class="btn btn-outline-primary btn-sm" @onclick="LoadDashboard">Refresh Data</button>
+</div>
 
-@if (hataMesaji != null)
+@if (!string.IsNullOrEmpty(errorMessage))
 {
-    <p style="color:red;"><strong>Hata:</strong> @hataMesaji</p>
-}
-else if (customers == null)
-{
-    <p>Yükleniyor...</p>
+    <div class="alert alert-danger">@errorMessage</div>
 }
 else
 {
-    <p><strong>Toplam Müşteri:</strong> @customers.Count</p>
-    <ul>
-        @foreach (var c in customers)
-        {
-            <li>@c.CustomerID - @c.FirstName @c.LastName (@c.Email)</li>
-        }
-    </ul>
+    <!-- Summary KPI Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-sm-6 col-xl-3">
+            <div class="card kpi-card kpi-card-customers h-100">
+                <div class="card-body">
+                    <div class="kpi-label">Total Customers</div>
+                    <div class="kpi-value">@totalCustomers</div>
+                    <a class="kpi-link" href="customers">Manage Customers &rarr;</a>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <div class="card kpi-card kpi-card-loans h-100">
+                <div class="card-body">
+                    <div class="kpi-label">Active Loans</div>
+                    <div class="kpi-value">@activeLoans</div>
+                    <a class="kpi-link" href="loans">Manage Loans &rarr;</a>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <div class="card kpi-card kpi-card-deposits h-100">
+                <div class="card-body">
+                    <div class="kpi-label">Total Deposit Balance</div>
+                    <div class="kpi-value">@totalDepositBalance.ToString("N2")</div>
+                    <a class="kpi-link" href="deposit-transactions">View Transactions &rarr;</a>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <div class="card kpi-card kpi-card-containers h-100">
+                <div class="card-body">
+                    <div class="kpi-label">Total Containers</div>
+                    <div class="kpi-value">@totalContainers</div>
+                    <a class="kpi-link" href="containers">Manage Containers &rarr;</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- LINQ GroupBy Breakdowns -->
+    <div class="row g-3 mb-4">
+        <div class="col-lg-6">
+            <div class="card h-100">
+                <div class="card-header eco-card-header d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0 fw-semibold">Loans by Status</h6>
+                    <span class="text-muted small">Total: @totalLoans</span>
+                </div>
+                <div class="card-body p-0">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="ps-3">Status</th>
+                                <th class="text-end">Count</th>
+                                <th class="text-end pe-3">Deposit Sum</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (loansByStatus.Count == 0)
+                            {
+                                <tr>
+                                    <td colspan="3" class="text-center text-muted py-3">No loan records found.</td>
+                                </tr>
+                            }
+                            else
+                            {
+                                @foreach (var item in loansByStatus)
+                                {
+                                    <tr>
+                                        <td class="ps-3">
+                                            <span class="status-badge @GetStatusBadgeClass(item.Status)">@item.Status</span>
+                                        </td>
+                                        <td class="text-end fw-semibold">@item.Count</td>
+                                        <td class="text-end pe-3">@item.TotalDeposit.ToString("N2")</td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="card h-100">
+                <div class="card-header eco-card-header d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0 fw-semibold">Containers by Status</h6>
+                    <span class="text-muted small">Partner Businesses: @totalPartnerBusinesses</span>
+                </div>
+                <div class="card-body p-0">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="ps-3">Status</th>
+                                <th class="text-end">Count</th>
+                                <th class="pe-3" style="width: 40%;">Share</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (containersByStatus.Count == 0)
+                            {
+                                <tr>
+                                    <td colspan="3" class="text-center text-muted py-3">No container records found.</td>
+                                </tr>
+                            }
+                            else
+                            {
+                                @foreach (var item in containersByStatus)
+                                {
+                                    var pct = totalContainers > 0 ? (int)Math.Round(item.Count * 100.0 / totalContainers) : 0;
+                                    <tr>
+                                        <td class="ps-3">
+                                            <span class="status-badge @GetStatusBadgeClass(item.Status)">@item.Status</span>
+                                        </td>
+                                        <td class="text-end fw-semibold">@item.Count</td>
+                                        <td class="pe-3">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <div class="progress flex-grow-1" style="height: 8px;">
+                                                    <div class="progress-bar eco-progress-bar" style="width: @pct%;"></div>
+                                                </div>
+                                                <span class="small text-muted" style="min-width: 34px;">@pct%</span>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent Loans Table -->
+    <div class="card">
+        <div class="card-header eco-card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0 fw-semibold">Recent Loans</h5>
+            <a class="btn btn-sm btn-primary" href="loans">View All Loans</a>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-striped table-hover table-sm align-middle mb-0">
+                    <thead class="table-dark">
+                        <tr>
+                            <th class="ps-3">Loan ID</th>
+                            <th>Customer</th>
+                            <th>Container</th>
+                            <th>Issue Business</th>
+                            <th>Borrow Date</th>
+                            <th>Deposit</th>
+                            <th class="pe-3">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (recentLoans.Count == 0)
+                        {
+                            <tr>
+                                <td colspan="7" class="text-center text-muted py-4">No recent loans to display.</td>
+                            </tr>
+                        }
+                        else
+                        {
+                            @foreach (var l in recentLoans)
+                            {
+                                <tr>
+                                    <td class="ps-3">#@l.LoanID</td>
+                                    <td>@(l.CUSTOMER != null ? $"{l.CUSTOMER.FirstName} {l.CUSTOMER.LastName}" : $"ID: {l.CustomerID}")</td>
+                                    <td>@(l.CONTAINER != null ? $"#{l.ContainerID} - {l.CONTAINER.ContainerType} ({l.CONTAINER.Volume} ml)" : $"ID: {l.ContainerID}")</td>
+                                    <td>@(l.PARTNER_BUSINESS != null ? l.PARTNER_BUSINESS.Name : $"ID: {l.IssueBusinessID}")</td>
+                                    <td>@l.BorrowDateTime.ToString("dd.MM.yyyy HH:mm")</td>
+                                    <td>@l.DepositAmount.ToString("N2")</td>
+                                    <td class="pe-3">
+                                        <span class="status-badge @GetStatusBadgeClass(l.Status)">@l.Status</span>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
 }
 
 @code {
-    private List<CUSTOMER>? customers;
-    private string? hataMesaji;
+    private int totalCustomers;
+    private int activeLoans;
+    private int totalLoans;
+    private decimal totalDepositBalance;
+    private int totalContainers;
+    private int totalPartnerBusinesses;
+
+    private List<LoanStatusSummary> loansByStatus = new();
+    private List<ContainerStatusSummary> containersByStatus = new();
+    private List<LOAN> recentLoans = new();
+    private string? errorMessage;
 
     protected override void OnInitialized()
     {
+        LoadDashboard();
+    }
+
+    private void LoadDashboard()
+    {
         try
         {
-            using (var db = new EcoLoopDBEntities())
-            {
-                customers = db.CUSTOMERs.ToList();
-            }
+            errorMessage = null;
+            using var db = new EcoLoopDBEntities();
+
+            totalCustomers = db.CUSTOMERs.Count();
+            totalLoans = db.LOANs.Count();
+            activeLoans = db.LOANs.Count(l => l.Status == "Active");
+            totalDepositBalance = db.CUSTOMERs.Sum(c => (decimal?)c.DepositBalance) ?? 0m;
+            totalContainers = db.CONTAINERs.Count();
+            totalPartnerBusinesses = db.PARTNER_BUSINESS.Count();
+
+            loansByStatus = db.LOANs
+                .GroupBy(l => l.Status)
+                .Select(g => new LoanStatusSummary
+                {
+                    Status = g.Key,
+                    Count = g.Count(),
+                    TotalDeposit = g.Sum(l => (decimal?)l.DepositAmount) ?? 0m
+                })
+                .OrderByDescending(x => x.Count)
+                .ToList();
+
+            containersByStatus = db.CONTAINERs
+                .GroupBy(c => c.Status)
+                .Select(g => new ContainerStatusSummary
+                {
+                    Status = g.Key,
+                    Count = g.Count()
+                })
+                .OrderByDescending(x => x.Count)
+                .ToList();
+
+            recentLoans = db.LOANs
+                .Include(l => l.CUSTOMER)
+                .Include(l => l.CONTAINER)
+                .Include(l => l.PARTNER_BUSINESS)
+                .OrderByDescending(l => l.BorrowDateTime)
+                .Take(10)
+                .ToList();
         }
         catch (Exception ex)
         {
-            hataMesaji = ex.InnerException?.Message ?? ex.Message;
+            errorMessage = ex.InnerException?.InnerException?.Message ?? ex.InnerException?.Message ?? ex.Message;
         }
+    }
+
+    private static string GetStatusBadgeClass(string? status) => (status ?? "").Trim().ToLowerInvariant() switch
+    {
+        "active" or "inuse" or "in use" => "status-active",
+        "returned" or "available" or "good" => "status-success",
+        "washing" or "pending" => "status-warning",
+        "overdue" or "damaged" or "lost" => "status-danger",
+        "retired" => "status-neutral",
+        _ => "status-neutral"
+    };
+
+    private class LoanStatusSummary
+    {
+        public string Status { get; set; } = "";
+        public int Count { get; set; }
+        public decimal TotalDeposit { get; set; }
+    }
+
+    private class ContainerStatusSummary
+    {
+        public string Status { get; set; } = "";
+        public int Count { get; set; }
     }
 }

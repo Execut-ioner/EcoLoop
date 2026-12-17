@@ -1,0 +1,296 @@
+@page "/deposit-transactions"
+@rendermode InteractiveServer
+@using EcoLoopData
+@using System.Data.Entity
+
+<h3>Deposit Transaction Management</h3>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(isError ? "alert-danger" : "alert-success")">@message</div>
+}
+
+<!-- Create / Edit Form -->
+<div class="card p-3 mb-4">
+    <h5>@(editingId == null ? "Add New Deposit Transaction" : $"Edit Deposit Transaction (ID: {editingId})")</h5>
+    <div class="row g-2">
+        <div class="col-md-4">
+            <label class="form-label mb-1">Customer</label>
+            <select class="form-select" @bind="formModel.CustomerID">
+                <option value="0">-- Select Customer --</option>
+                @foreach (var c in customers)
+                {
+                    <option value="@c.CustomerID">@c.CustomerID - @c.FirstName @c.LastName</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label mb-1">Loan (Optional)</label>
+            <select class="form-select" @bind="formModel.LoanID">
+                <option value="">-- None --</option>
+                @foreach (var l in loans)
+                {
+                    <option value="@l.LoanID">Loan #@l.LoanID - @(l.CUSTOMER != null ? $"{l.CUSTOMER.FirstName} {l.CUSTOMER.LastName}" : $"Customer #{l.CustomerID}") (@l.Status)</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label mb-1">Amount</label>
+            <input type="number" step="0.01" class="form-control" @bind="formModel.Amount" />
+        </div>
+
+        <div class="col-md-4">
+            <label class="form-label mb-1">Type</label>
+            <input class="form-control" list="transactionTypeOptions" placeholder="e.g. Deposit" @bind="formModel.Type" />
+            <datalist id="transactionTypeOptions">
+                <option value="Deposit" />
+                <option value="Refund" />
+                <option value="TopUp" />
+                <option value="Withdrawal" />
+                <option value="Penalty" />
+            </datalist>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label mb-1">Payment Method</label>
+            <input class="form-control" list="paymentMethodOptions" placeholder="e.g. Card" @bind="formModel.PaymentMethod" />
+            <datalist id="paymentMethodOptions">
+                <option value="Card" />
+                <option value="Cash" />
+                <option value="Wallet" />
+                <option value="Bank" />
+            </datalist>
+        </div>
+        <div class="col-md-4 d-flex align-items-end gap-2">
+            <button class="btn btn-primary w-100" @onclick="Save">
+                @(editingId == null ? "Add" : "Update")
+            </button>
+            @if (editingId != null)
+            {
+                <button class="btn btn-secondary" @onclick="ClearForm">Cancel</button>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Search -->
+<div class="mb-3 d-flex gap-2">
+    <input class="form-control w-50" placeholder="Search by customer name, type, or payment method..." @bind="searchText" />
+    <button class="btn btn-outline-primary" @onclick="LoadList">Search</button>
+    <button class="btn btn-outline-secondary" @onclick="ClearSearch">Clear</button>
+</div>
+
+<!-- Deposit Transactions Table -->
+<table class="table table-striped table-bordered table-sm align-middle">
+    <thead class="table-dark">
+        <tr>
+            <th>ID</th>
+            <th>Customer</th>
+            <th>Loan ID</th>
+            <th>Transaction Date</th>
+            <th>Amount</th>
+            <th>Type</th>
+            <th>Payment Method</th>
+            <th>Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var t in transactions)
+        {
+            <tr>
+                <td>@t.TransactionID</td>
+                <td>@(t.CUSTOMER != null ? $"{t.CUSTOMER.FirstName} {t.CUSTOMER.LastName}" : $"ID: {t.CustomerID}")</td>
+                <td>@(t.LoanID.HasValue ? $"#{t.LoanID}" : "-")</td>
+                <td>@t.TransactionDateTime.ToString("dd.MM.yyyy HH:mm")</td>
+                <td>@t.Amount.ToString("N2")</td>
+                <td><span class="status-badge @GetTypeBadgeClass(t.Type)">@t.Type</span></td>
+                <td>@t.PaymentMethod</td>
+                <td>
+                    <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(t)">Edit</button>
+                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(t.TransactionID)">Delete</button>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<DEPOSIT_TRANSACTION> transactions = new();
+    private List<CUSTOMER> customers = new();
+    private List<LOAN> loans = new();
+    private DEPOSIT_TRANSACTION formModel = new() { Type = "Deposit", PaymentMethod = "Card" };
+    private int? editingId = null;
+    private string searchText = "";
+    private string? message;
+    private bool isError = false;
+
+    protected override void OnInitialized()
+    {
+        LoadLookups();
+        LoadList();
+    }
+
+    private void LoadLookups()
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            customers = db.CUSTOMERs.OrderBy(c => c.FirstName).ToList();
+            loans = db.LOANs.Include(l => l.CUSTOMER).OrderByDescending(l => l.LoanID).ToList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void LoadList()
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+
+            var query = db.DEPOSIT_TRANSACTION
+                .Include(t => t.CUSTOMER)
+                .Include(t => t.LOAN)
+                .AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(searchText))
+            {
+                var term = searchText.Trim();
+                query = query.Where(t =>
+                    ((t.CUSTOMER.FirstName ?? "") + " " + (t.CUSTOMER.LastName ?? "")).Contains(term) ||
+                    t.Type.Contains(term) ||
+                    t.PaymentMethod.Contains(term));
+            }
+
+            transactions = query.OrderByDescending(t => t.TransactionID).ToList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void Save()
+    {
+        if (formModel.CustomerID <= 0)
+        {
+            message = "Please select a customer.";
+            isError = true;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(formModel.Type) || string.IsNullOrWhiteSpace(formModel.PaymentMethod))
+        {
+            message = "Please fill in Type and Payment Method.";
+            isError = true;
+            return;
+        }
+
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            var cleanType = formModel.Type.Trim();
+            var cleanPaymentMethod = formModel.PaymentMethod.Trim();
+
+            if (editingId == null)
+            {
+                formModel.Type = cleanType;
+                formModel.PaymentMethod = cleanPaymentMethod;
+                formModel.TransactionDateTime = DateTime.Now;
+                formModel.ModifiedAt = DateTime.Now;
+                db.DEPOSIT_TRANSACTION.Add(formModel);
+                db.SaveChanges();
+                ShowInfo("New deposit transaction added successfully.");
+            }
+            else
+            {
+                var existing = db.DEPOSIT_TRANSACTION.FirstOrDefault(t => t.TransactionID == editingId);
+                if (existing != null)
+                {
+                    existing.CustomerID = formModel.CustomerID;
+                    existing.LoanID = formModel.LoanID;
+                    existing.Amount = formModel.Amount;
+                    existing.Type = cleanType;
+                    existing.PaymentMethod = cleanPaymentMethod;
+                    existing.ModifiedAt = DateTime.Now;
+                    db.SaveChanges();
+                    ShowInfo("Deposit transaction updated successfully.");
+                }
+            }
+
+            ClearForm();
+            LoadList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void SelectForEdit(DEPOSIT_TRANSACTION t)
+    {
+        editingId = t.TransactionID;
+        formModel = new DEPOSIT_TRANSACTION
+        {
+            CustomerID = t.CustomerID,
+            LoanID = t.LoanID,
+            Amount = t.Amount,
+            Type = t.Type,
+            PaymentMethod = t.PaymentMethod
+        };
+    }
+
+    private void Delete(int id)
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            var item = db.DEPOSIT_TRANSACTION.FirstOrDefault(t => t.TransactionID == id);
+            if (item != null)
+            {
+                db.DEPOSIT_TRANSACTION.Remove(item);
+                db.SaveChanges();
+                ShowInfo("Deposit transaction deleted successfully.");
+                LoadList();
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void ClearSearch()
+    {
+        searchText = "";
+        LoadList();
+    }
+
+    private void ClearForm()
+    {
+        editingId = null;
+        formModel = new DEPOSIT_TRANSACTION { Type = "Deposit", PaymentMethod = "Card" };
+    }
+
+    private void ShowInfo(string text)
+    {
+        message = text;
+        isError = false;
+    }
+
+    private void ShowError(Exception ex)
+    {
+        message = ex.InnerException?.InnerException?.Message ?? ex.InnerException?.Message ?? ex.Message;
+        isError = true;
+    }
+
+    private static string GetTypeBadgeClass(string? type) => (type ?? "").Trim().ToLowerInvariant() switch
+    {
+        "deposit" or "topup" or "top-up" => "status-success",
+        "refund" => "status-warning",
+        "withdrawal" => "status-active",
+        "penalty" or "forfeit" => "status-danger",
+        _ => "status-neutral"
+    };
+}
