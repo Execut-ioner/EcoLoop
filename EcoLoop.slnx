@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="EcoLoopData/EcoLoopData.csproj" Id="bc67170e-a75d-4571-837f-d67b960b7834" />
+  <Project Path="EcoLoopWeb/EcoLoopWeb.csproj" />
+</Solution>

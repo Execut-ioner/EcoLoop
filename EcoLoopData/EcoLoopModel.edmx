@@ -1,0 +1,1081 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="3.0" xmlns:edmx="http://schemas.microsoft.com/ado/2009/11/edmx">
+  <!-- EF Runtime content -->
+  <edmx:Runtime>
+    <!-- SSDL content -->
+    <edmx:StorageModels>
+      <Schema Namespace="EcoLoopDBModel.Store" Provider="System.Data.SqlClient" ProviderManifestToken="2012" Alias="Self" xmlns:store="http://schemas.microsoft.com/ado/2007/12/edm/EntityStoreSchemaGenerator" xmlns:customannotation="http://schemas.microsoft.com/ado/2013/11/edm/customannotation" xmlns="http://schemas.microsoft.com/ado/2009/11/edm/ssdl">
+        <EntityType Name="APP_USER">
+          <Key>
+            <PropertyRef Name="UserID" />
+          </Key>
+          <Property Name="UserID" Type="int" StoreGeneratedPattern="Identity" Nullable="false" />
+          <Property Name="Username" Type="varchar" MaxLength="30" Nullable="false" />
+          <Property Name="PasswordHash" Type="varchar" MaxLength="256" Nullable="false" />
+          <Property Name="FullName" Type="nvarchar" MaxLength="100" Nullable="false" />
+          <Property Name="Role" Type="varchar" MaxLength="10" Nullable="false" />
+          <Property Name="BusinessID" Type="int" />
+          <Property Name="IsActive" Type="bit" Nullable="false" />
+          <Property Name="ModifiedAt" Type="datetime" Nullable="false" />
+        </EntityType>
+        <EntityType Name="CLEANING_CYCLE">
+          <Key>
+            <PropertyRef Name="CycleID" />
+          </Key>
+          <Property Name="CycleID" Type="int" StoreGeneratedPattern="Identity" Nullable="false" />
+          <Property Name="ContainerID" Type="int" Nullable="false" />
+          <Property Name="CycleNumber" Type="int" Nullable="false" />
+          <Property Name="FacilityID" Type="int" Nullable="false" />
+          <Property Name="CycleDate" Type="date" Nullable="false" />
+          <Property Name="Temperature" Type="int" Nullable="false" />
+          <Property Name="Result" Type="varchar" MaxLength="10" Nullable="false" />
+          <Property Name="ModifiedAt" Type="datetime" Nullable="false" />
+        </EntityType>
+        <EntityType Name="CONTAINER">
+          <Key>
+            <PropertyRef Name="ContainerID" />
+          </Key>
+          <Property Name="ContainerID" Type="int" StoreGeneratedPattern="Identity" Nullable="false" />
+          <Property Name="ContainerType" Type="varchar" MaxLength="10" Nullable="false" />
+          <Property Name="Material" Type="varchar" MaxLength="30" Nullable="false" />
+          <Property Name="Volume" Type="int" Nullable="false" />
+          <Property Name="PurchaseDate" Type="date" Nullable="false" />
+          <Property Name="Status" Type="varchar" MaxLength="15" Nullable="false" />
+          <Property Name="BusinessID" Type="int" />
+          <Property Name="ModifiedAt" Type="datetime" Nullable="false" />
+        </EntityType>
+        <EntityType Name="CUP">
+          <Key>
+            <PropertyRef Name="ContainerID" />
+          </Key>
+          <Property Name="ContainerID" Type="int" Nullable="false" />
+          <Property Name="HasLid" Type="bit" Nullable="false" />
+          <Property Name="ModifiedAt" Type="datetime" Nullable="false" />
+        </EntityType>
+        <EntityType Name="CUSTOMER">
+          <Key>
+            <PropertyRef Name="CustomerID" />
+          </Key>
+          <Property Name="CustomerID" Type="int" StoreGeneratedPattern="Identity" Nullable="false" />
+          <Property Name="FirstName" Type="nvarchar" MaxLength="50" Nullable="false" />
+          <Property Name="LastName" Type="nvarchar" MaxLength="50" Nullable="false" />
+          <Property Name="Email" Type="varchar" MaxLength="100" Nullable="false" />
+          <Property Name="Phone" Type="varchar" MaxLength="20" Nullable="false" />
+          <Property Name="RegistrationDate" Type="date" Nullable="false" />
+          <Property Name="DepositBalance" Type="decimal" Precision="10" Scale="2" Nullable="false" />
+          <Property Name="ModifiedAt" Type="datetime" Nullable="false" />
+        </EntityType>
+        <EntityType Name="DEPOSIT_TRANSACTION">
+          <Key>
+            <PropertyRef Name="TransactionID" />
+          </Key>
+          <Property Name="TransactionID" Type="int" StoreGeneratedPattern="Identity" Nullable="false" />
+          <Property Name="CustomerID" Type="int" Nullable="false" />
+          <Property Name="LoanID" Type="int" />
+          <Property Name="TransactionDateTime" Type="datetime" Nullable="false" />
+          <Property Name="Amount" Type="decimal" Precision="10" Scale="2" Nullable="false" />
+          <Property Name="Type" Type="varchar" MaxLength="15" Nullable="false" />
+          <Property Name="PaymentMethod" Type="varchar" MaxLength="10" Nullable="false" />
+          <Property Name="ModifiedAt" Type="datetime" Nullable="false" />
+        </EntityType>
+        <EntityType Name="FOOD_BOX">
+          <Key>
+            <PropertyRef Name="ContainerID" />
+          </Key>
+          <Property Name="ContainerID" Type="int" Nullable="false" />
+          <Property Name="CompartmentCount" Type="int" Nullable="false" />
+          <Property Name="IsMicrowaveSafe" Type="bit" Nullable="false" />
+          <Property Name="ModifiedAt" Type="datetime" Nullable="false" />
+        </EntityType>
+        <EntityType Name="LOAN">
+          <Key>
+            <PropertyRef Name="LoanID" />
+          </Key>
+          <Property Name="LoanID" Type="int" StoreGeneratedPattern="Identity" Nullable="false" />
+          <Property Name="CustomerID" Type="int" Nullable="false" />
+          <Property Name="ContainerID" Type="int" Nullable="false" />
+          <Property Name="IssueBusinessID" Type="int" Nullable="false" />
+          <Property Name="BorrowDateTime" Type="datetime" Nullable="false" />
+          <Property Name="DepositAmount" Type="decimal" Precision="10" Scale="2" Nullable="false" />
+          <Property Name="Status" Type="varchar" MaxLength="10" Nullable="false" />
+          <Property Name="ReturnBusinessID" Type="int" />
+          <Property Name="ReturnDateTime" Type="datetime" />
+          <Property Name="ReturnCondition" Type="varchar" MaxLength="10" />
+          <Property Name="RefundAmount" Type="decimal" Precision="10" Scale="2" />
+          <Property Name="ModifiedAt" Type="datetime" Nullable="false" />
+        </EntityType>
+        <EntityType Name="PARTNER_BUSINESS">
+          <Key>
+            <PropertyRef Name="BusinessID" />
+          </Key>
+          <Property Name="BusinessID" Type="int" StoreGeneratedPattern="Identity" Nullable="false" />
+          <Property Name="Name" Type="nvarchar" MaxLength="100" Nullable="false" />
+          <Property Name="Type" Type="varchar" MaxLength="20" Nullable="false" />
+          <Property Name="Address" Type="nvarchar" MaxLength="200" Nullable="false" />
+          <Property Name="District" Type="nvarchar" MaxLength="50" Nullable="false" />
+          <Property Name="ContactPhone" Type="varchar" MaxLength="20" Nullable="false" />
+          <Property Name="JoinDate" Type="date" Nullable="false" />
+          <Property Name="ModifiedAt" Type="datetime" Nullable="false" />
+        </EntityType>
+        <EntityType Name="sysdiagrams">
+          <Key>
+            <PropertyRef Name="diagram_id" />
+          </Key>
+          <Property Name="name" Type="nvarchar" MaxLength="128" Nullable="false" />
+          <Property Name="principal_id" Type="int" Nullable="false" />
+          <Property Name="diagram_id" Type="int" StoreGeneratedPattern="Identity" Nullable="false" />
+          <Property Name="version" Type="int" />
+          <Property Name="definition" Type="varbinary(max)" />
+        </EntityType>
+        <EntityType Name="WASHING_FACILITY">
+          <Key>
+            <PropertyRef Name="FacilityID" />
+          </Key>
+          <Property Name="FacilityID" Type="int" StoreGeneratedPattern="Identity" Nullable="false" />
+          <Property Name="Name" Type="nvarchar" MaxLength="100" Nullable="false" />
+          <Property Name="Address" Type="nvarchar" MaxLength="200" Nullable="false" />
+          <Property Name="DailyCapacity" Type="int" Nullable="false" />
+          <Property Name="HygieneCertificateNo" Type="varchar" MaxLength="30" Nullable="false" />
+          <Property Name="ModifiedAt" Type="datetime" Nullable="false" />
+        </EntityType>
+        <!--Errors Found During Generation:
+warning 6002: The table/view 'EcoLoopDB.dbo.BUSINESS_STOCK' does not have a primary key defined. The key has been inferred and the definition was created as a read-only table/view.-->
+        <EntityType Name="BUSINESS_STOCK">
+          <Key>
+            <PropertyRef Name="BusinessID" />
+            <PropertyRef Name="BusinessName" />
+          </Key>
+          <Property Name="BusinessID" Type="int" Nullable="false" />
+          <Property Name="BusinessName" Type="nvarchar" MaxLength="100" Nullable="false" />
+          <Property Name="AvailableStock" Type="int" />
+        </EntityType>
+        <!--Errors Found During Generation:
+warning 6002: The table/view 'EcoLoopDB.dbo.CONTAINER_USE' does not have a primary key defined. The key has been inferred and the definition was created as a read-only table/view.-->
+        <EntityType Name="CONTAINER_USE">
+          <Key>
+            <PropertyRef Name="ContainerID" />
+            <PropertyRef Name="ContainerType" />
+            <PropertyRef Name="Status" />
+          </Key>
+          <Property Name="ContainerID" Type="int" Nullable="false" />
+          <Property Name="ContainerType" Type="varchar" MaxLength="10" Nullable="false" />
+          <Property Name="Status" Type="varchar" MaxLength="15" Nullable="false" />
+          <Property Name="UseCount" Type="int" />
+        </EntityType>
+        <!--Errors Found During Generation:
+warning 6013: The table/view 'EcoLoopDB.dbo.MONTHLY_STATS' does not have a primary key defined and no valid primary key could be inferred. This table/view has been excluded. To use the entity, you will need to review your schema, add the correct keys, and uncomment it.
+        <EntityType Name="MONTHLY_STATS">
+          <Property Name="LoanYear" Type="int" />
+          <Property Name="LoanMonth" Type="int" />
+          <Property Name="Loans" Type="int" />
+          <Property Name="Returned" Type="int" />
+          <Property Name="Lost" Type="int" />
+          <Property Name="AvgLoanDays" Type="int" />
+          <Property Name="DepositsCharged" Type="decimal" Precision="38" Scale="2" />
+          <Property Name="DepositsRefunded" Type="decimal" Precision="38" Scale="2" />
+        </EntityType>-->
+        <!--Errors Found During Generation:
+warning 6002: The table/view 'EcoLoopDB.dbo.OVERDUE_LOANS' does not have a primary key defined. The key has been inferred and the definition was created as a read-only table/view.-->
+        <EntityType Name="OVERDUE_LOANS">
+          <Key>
+            <PropertyRef Name="LoanID" />
+            <PropertyRef Name="CustomerID" />
+            <PropertyRef Name="FirstName" />
+            <PropertyRef Name="LastName" />
+            <PropertyRef Name="Phone" />
+            <PropertyRef Name="ContainerID" />
+            <PropertyRef Name="BorrowDateTime" />
+          </Key>
+          <Property Name="LoanID" Type="int" Nullable="false" />
+          <Property Name="CustomerID" Type="int" Nullable="false" />
+          <Property Name="FirstName" Type="nvarchar" MaxLength="50" Nullable="false" />
+          <Property Name="LastName" Type="nvarchar" MaxLength="50" Nullable="false" />
+          <Property Name="Phone" Type="varchar" MaxLength="20" Nullable="false" />
+          <Property Name="ContainerID" Type="int" Nullable="false" />
+          <Property Name="BorrowDateTime" Type="datetime" Nullable="false" />
+          <Property Name="DueDate" Type="datetime" />
+          <Property Name="DaysLate" Type="int" />
+        </EntityType>
+        <Association Name="FK__APP_USER__Busine__1332DBDC">
+          <End Role="PARTNER_BUSINESS" Type="Self.PARTNER_BUSINESS" Multiplicity="0..1">
+            <OnDelete Action="Cascade" />
+          </End>
+          <End Role="APP_USER" Type="Self.APP_USER" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="PARTNER_BUSINESS">
+              <PropertyRef Name="BusinessID" />
+            </Principal>
+            <Dependent Role="APP_USER">
+              <PropertyRef Name="BusinessID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__CLEANING___Conta__0B91BA14">
+          <End Role="CONTAINER" Type="Self.CONTAINER" Multiplicity="1">
+            <OnDelete Action="Cascade" />
+          </End>
+          <End Role="CLEANING_CYCLE" Type="Self.CLEANING_CYCLE" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="CONTAINER">
+              <PropertyRef Name="ContainerID" />
+            </Principal>
+            <Dependent Role="CLEANING_CYCLE">
+              <PropertyRef Name="ContainerID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__CLEANING___Facil__0C85DE4D">
+          <End Role="WASHING_FACILITY" Type="Self.WASHING_FACILITY" Multiplicity="1">
+            <OnDelete Action="Cascade" />
+          </End>
+          <End Role="CLEANING_CYCLE" Type="Self.CLEANING_CYCLE" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="WASHING_FACILITY">
+              <PropertyRef Name="FacilityID" />
+            </Principal>
+            <Dependent Role="CLEANING_CYCLE">
+              <PropertyRef Name="FacilityID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__CONTAINER__Busin__5EBF139D">
+          <End Role="PARTNER_BUSINESS" Type="Self.PARTNER_BUSINESS" Multiplicity="0..1" />
+          <End Role="CONTAINER" Type="Self.CONTAINER" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="PARTNER_BUSINESS">
+              <PropertyRef Name="BusinessID" />
+            </Principal>
+            <Dependent Role="CONTAINER">
+              <PropertyRef Name="BusinessID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__CUP__ContainerID__6477ECF3">
+          <End Role="CONTAINER" Type="Self.CONTAINER" Multiplicity="1">
+            <OnDelete Action="Cascade" />
+          </End>
+          <End Role="CUP" Type="Self.CUP" Multiplicity="0..1" />
+          <ReferentialConstraint>
+            <Principal Role="CONTAINER">
+              <PropertyRef Name="ContainerID" />
+            </Principal>
+            <Dependent Role="CUP">
+              <PropertyRef Name="ContainerID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__DEPOSIT_T__Custo__01142BA1">
+          <End Role="CUSTOMER" Type="Self.CUSTOMER" Multiplicity="1" />
+          <End Role="DEPOSIT_TRANSACTION" Type="Self.DEPOSIT_TRANSACTION" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="CUSTOMER">
+              <PropertyRef Name="CustomerID" />
+            </Principal>
+            <Dependent Role="DEPOSIT_TRANSACTION">
+              <PropertyRef Name="CustomerID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__DEPOSIT_T__LoanI__02084FDA">
+          <End Role="LOAN" Type="Self.LOAN" Multiplicity="0..1">
+            <OnDelete Action="Cascade" />
+          </End>
+          <End Role="DEPOSIT_TRANSACTION" Type="Self.DEPOSIT_TRANSACTION" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="LOAN">
+              <PropertyRef Name="LoanID" />
+            </Principal>
+            <Dependent Role="DEPOSIT_TRANSACTION">
+              <PropertyRef Name="LoanID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__FOOD_BOX__Contai__6B24EA82">
+          <End Role="CONTAINER" Type="Self.CONTAINER" Multiplicity="1">
+            <OnDelete Action="Cascade" />
+          </End>
+          <End Role="FOOD_BOX" Type="Self.FOOD_BOX" Multiplicity="0..1" />
+          <ReferentialConstraint>
+            <Principal Role="CONTAINER">
+              <PropertyRef Name="ContainerID" />
+            </Principal>
+            <Dependent Role="FOOD_BOX">
+              <PropertyRef Name="ContainerID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__LOAN__ContainerI__74AE54BC">
+          <End Role="CONTAINER" Type="Self.CONTAINER" Multiplicity="1">
+            <OnDelete Action="Cascade" />
+          </End>
+          <End Role="LOAN" Type="Self.LOAN" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="CONTAINER">
+              <PropertyRef Name="ContainerID" />
+            </Principal>
+            <Dependent Role="LOAN">
+              <PropertyRef Name="ContainerID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__LOAN__CustomerID__73BA3083">
+          <End Role="CUSTOMER" Type="Self.CUSTOMER" Multiplicity="1">
+            <OnDelete Action="Cascade" />
+          </End>
+          <End Role="LOAN" Type="Self.LOAN" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="CUSTOMER">
+              <PropertyRef Name="CustomerID" />
+            </Principal>
+            <Dependent Role="LOAN">
+              <PropertyRef Name="CustomerID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__LOAN__IssueBusin__75A278F5">
+          <End Role="PARTNER_BUSINESS" Type="Self.PARTNER_BUSINESS" Multiplicity="1" />
+          <End Role="LOAN" Type="Self.LOAN" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="PARTNER_BUSINESS">
+              <PropertyRef Name="BusinessID" />
+            </Principal>
+            <Dependent Role="LOAN">
+              <PropertyRef Name="IssueBusinessID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__LOAN__ReturnBusi__76969D2E">
+          <End Role="PARTNER_BUSINESS" Type="Self.PARTNER_BUSINESS" Multiplicity="0..1" />
+          <End Role="LOAN" Type="Self.LOAN" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="PARTNER_BUSINESS">
+              <PropertyRef Name="BusinessID" />
+            </Principal>
+            <Dependent Role="LOAN">
+              <PropertyRef Name="ReturnBusinessID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <EntityContainer Name="EcoLoopDBModelStoreContainer">
+          <EntitySet Name="APP_USER" EntityType="Self.APP_USER" Schema="dbo" store:Type="Tables" />
+          <EntitySet Name="CLEANING_CYCLE" EntityType="Self.CLEANING_CYCLE" Schema="dbo" store:Type="Tables" />
+          <EntitySet Name="CONTAINER" EntityType="Self.CONTAINER" Schema="dbo" store:Type="Tables" />
+          <EntitySet Name="CUP" EntityType="Self.CUP" Schema="dbo" store:Type="Tables" />
+          <EntitySet Name="CUSTOMER" EntityType="Self.CUSTOMER" Schema="dbo" store:Type="Tables" />
+          <EntitySet Name="DEPOSIT_TRANSACTION" EntityType="Self.DEPOSIT_TRANSACTION" Schema="dbo" store:Type="Tables" />
+          <EntitySet Name="FOOD_BOX" EntityType="Self.FOOD_BOX" Schema="dbo" store:Type="Tables" />
+          <EntitySet Name="LOAN" EntityType="Self.LOAN" Schema="dbo" store:Type="Tables" />
+          <EntitySet Name="PARTNER_BUSINESS" EntityType="Self.PARTNER_BUSINESS" Schema="dbo" store:Type="Tables" />
+          <EntitySet Name="sysdiagrams" EntityType="Self.sysdiagrams" Schema="dbo" store:Type="Tables" />
+          <EntitySet Name="WASHING_FACILITY" EntityType="Self.WASHING_FACILITY" Schema="dbo" store:Type="Tables" />
+          <EntitySet Name="BUSINESS_STOCK" EntityType="Self.BUSINESS_STOCK" store:Type="Views" store:Schema="dbo">
+            <DefiningQuery>SELECT 
+    [BUSINESS_STOCK].[BusinessID] AS [BusinessID], 
+    [BUSINESS_STOCK].[BusinessName] AS [BusinessName], 
+    [BUSINESS_STOCK].[AvailableStock] AS [AvailableStock]
+    FROM [dbo].[BUSINESS_STOCK] AS [BUSINESS_STOCK]</DefiningQuery>
+          </EntitySet>
+          <EntitySet Name="CONTAINER_USE" EntityType="Self.CONTAINER_USE" store:Type="Views" store:Schema="dbo">
+            <DefiningQuery>SELECT 
+    [CONTAINER_USE].[ContainerID] AS [ContainerID], 
+    [CONTAINER_USE].[ContainerType] AS [ContainerType], 
+    [CONTAINER_USE].[Status] AS [Status], 
+    [CONTAINER_USE].[UseCount] AS [UseCount]
+    FROM [dbo].[CONTAINER_USE] AS [CONTAINER_USE]</DefiningQuery>
+          </EntitySet>
+          <EntitySet Name="OVERDUE_LOANS" EntityType="Self.OVERDUE_LOANS" store:Type="Views" store:Schema="dbo">
+            <DefiningQuery>SELECT 
+    [OVERDUE_LOANS].[LoanID] AS [LoanID], 
+    [OVERDUE_LOANS].[CustomerID] AS [CustomerID], 
+    [OVERDUE_LOANS].[FirstName] AS [FirstName], 
+    [OVERDUE_LOANS].[LastName] AS [LastName], 
+    [OVERDUE_LOANS].[Phone] AS [Phone], 
+    [OVERDUE_LOANS].[ContainerID] AS [ContainerID], 
+    [OVERDUE_LOANS].[BorrowDateTime] AS [BorrowDateTime], 
+    [OVERDUE_LOANS].[DueDate] AS [DueDate], 
+    [OVERDUE_LOANS].[DaysLate] AS [DaysLate]
+    FROM [dbo].[OVERDUE_LOANS] AS [OVERDUE_LOANS]</DefiningQuery>
+          </EntitySet>
+          <AssociationSet Name="FK__APP_USER__Busine__1332DBDC" Association="Self.FK__APP_USER__Busine__1332DBDC">
+            <End Role="PARTNER_BUSINESS" EntitySet="PARTNER_BUSINESS" />
+            <End Role="APP_USER" EntitySet="APP_USER" />
+          </AssociationSet>
+          <AssociationSet Name="FK__CLEANING___Conta__0B91BA14" Association="Self.FK__CLEANING___Conta__0B91BA14">
+            <End Role="CONTAINER" EntitySet="CONTAINER" />
+            <End Role="CLEANING_CYCLE" EntitySet="CLEANING_CYCLE" />
+          </AssociationSet>
+          <AssociationSet Name="FK__CLEANING___Facil__0C85DE4D" Association="Self.FK__CLEANING___Facil__0C85DE4D">
+            <End Role="WASHING_FACILITY" EntitySet="WASHING_FACILITY" />
+            <End Role="CLEANING_CYCLE" EntitySet="CLEANING_CYCLE" />
+          </AssociationSet>
+          <AssociationSet Name="FK__CONTAINER__Busin__5EBF139D" Association="Self.FK__CONTAINER__Busin__5EBF139D">
+            <End Role="PARTNER_BUSINESS" EntitySet="PARTNER_BUSINESS" />
+            <End Role="CONTAINER" EntitySet="CONTAINER" />
+          </AssociationSet>
+          <AssociationSet Name="FK__CUP__ContainerID__6477ECF3" Association="Self.FK__CUP__ContainerID__6477ECF3">
+            <End Role="CONTAINER" EntitySet="CONTAINER" />
+            <End Role="CUP" EntitySet="CUP" />
+          </AssociationSet>
+          <AssociationSet Name="FK__DEPOSIT_T__Custo__01142BA1" Association="Self.FK__DEPOSIT_T__Custo__01142BA1">
+            <End Role="CUSTOMER" EntitySet="CUSTOMER" />
+            <End Role="DEPOSIT_TRANSACTION" EntitySet="DEPOSIT_TRANSACTION" />
+          </AssociationSet>
+          <AssociationSet Name="FK__DEPOSIT_T__LoanI__02084FDA" Association="Self.FK__DEPOSIT_T__LoanI__02084FDA">
+            <End Role="LOAN" EntitySet="LOAN" />
+            <End Role="DEPOSIT_TRANSACTION" EntitySet="DEPOSIT_TRANSACTION" />
+          </AssociationSet>
+          <AssociationSet Name="FK__FOOD_BOX__Contai__6B24EA82" Association="Self.FK__FOOD_BOX__Contai__6B24EA82">
+            <End Role="CONTAINER" EntitySet="CONTAINER" />
+            <End Role="FOOD_BOX" EntitySet="FOOD_BOX" />
+          </AssociationSet>
+          <AssociationSet Name="FK__LOAN__ContainerI__74AE54BC" Association="Self.FK__LOAN__ContainerI__74AE54BC">
+            <End Role="CONTAINER" EntitySet="CONTAINER" />
+            <End Role="LOAN" EntitySet="LOAN" />
+          </AssociationSet>
+          <AssociationSet Name="FK__LOAN__CustomerID__73BA3083" Association="Self.FK__LOAN__CustomerID__73BA3083">
+            <End Role="CUSTOMER" EntitySet="CUSTOMER" />
+            <End Role="LOAN" EntitySet="LOAN" />
+          </AssociationSet>
+          <AssociationSet Name="FK__LOAN__IssueBusin__75A278F5" Association="Self.FK__LOAN__IssueBusin__75A278F5">
+            <End Role="PARTNER_BUSINESS" EntitySet="PARTNER_BUSINESS" />
+            <End Role="LOAN" EntitySet="LOAN" />
+          </AssociationSet>
+          <AssociationSet Name="FK__LOAN__ReturnBusi__76969D2E" Association="Self.FK__LOAN__ReturnBusi__76969D2E">
+            <End Role="PARTNER_BUSINESS" EntitySet="PARTNER_BUSINESS" />
+            <End Role="LOAN" EntitySet="LOAN" />
+          </AssociationSet>
+        </EntityContainer>
+      </Schema>
+    </edmx:StorageModels>
+    <!-- CSDL content -->
+    <edmx:ConceptualModels>
+      <Schema Namespace="EcoLoopDBModel" Alias="Self" annotation:UseStrongSpatialTypes="false" xmlns:annotation="http://schemas.microsoft.com/ado/2009/02/edm/annotation" xmlns:customannotation="http://schemas.microsoft.com/ado/2013/11/edm/customannotation" xmlns="http://schemas.microsoft.com/ado/2009/11/edm">
+        <EntityType Name="APP_USER">
+          <Key>
+            <PropertyRef Name="UserID" />
+          </Key>
+          <Property Name="UserID" Type="Int32" Nullable="false" annotation:StoreGeneratedPattern="Identity" />
+          <Property Name="Username" Type="String" MaxLength="30" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="PasswordHash" Type="String" MaxLength="256" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="FullName" Type="String" MaxLength="100" FixedLength="false" Unicode="true" Nullable="false" />
+          <Property Name="Role" Type="String" MaxLength="10" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="BusinessID" Type="Int32" />
+          <Property Name="IsActive" Type="Boolean" Nullable="false" />
+          <Property Name="ModifiedAt" Type="DateTime" Nullable="false" Precision="3" />
+          <NavigationProperty Name="PARTNER_BUSINESS" Relationship="Self.FK__APP_USER__Busine__1332DBDC" FromRole="APP_USER" ToRole="PARTNER_BUSINESS" />
+        </EntityType>
+        <EntityType Name="CLEANING_CYCLE">
+          <Key>
+            <PropertyRef Name="CycleID" />
+          </Key>
+          <Property Name="CycleID" Type="Int32" Nullable="false" annotation:StoreGeneratedPattern="Identity" />
+          <Property Name="ContainerID" Type="Int32" Nullable="false" />
+          <Property Name="CycleNumber" Type="Int32" Nullable="false" />
+          <Property Name="FacilityID" Type="Int32" Nullable="false" />
+          <Property Name="CycleDate" Type="DateTime" Nullable="false" Precision="0" />
+          <Property Name="Temperature" Type="Int32" Nullable="false" />
+          <Property Name="Result" Type="String" MaxLength="10" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="ModifiedAt" Type="DateTime" Nullable="false" Precision="3" />
+          <NavigationProperty Name="CONTAINER" Relationship="Self.FK__CLEANING___Conta__0B91BA14" FromRole="CLEANING_CYCLE" ToRole="CONTAINER" />
+          <NavigationProperty Name="WASHING_FACILITY" Relationship="Self.FK__CLEANING___Facil__0C85DE4D" FromRole="CLEANING_CYCLE" ToRole="WASHING_FACILITY" />
+        </EntityType>
+        <EntityType Name="CONTAINER">
+          <Key>
+            <PropertyRef Name="ContainerID" />
+          </Key>
+          <Property Name="ContainerID" Type="Int32" Nullable="false" annotation:StoreGeneratedPattern="Identity" />
+          <Property Name="ContainerType" Type="String" MaxLength="10" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="Material" Type="String" MaxLength="30" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="Volume" Type="Int32" Nullable="false" />
+          <Property Name="PurchaseDate" Type="DateTime" Nullable="false" Precision="0" />
+          <Property Name="Status" Type="String" MaxLength="15" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="BusinessID" Type="Int32" />
+          <Property Name="ModifiedAt" Type="DateTime" Nullable="false" Precision="3" />
+          <NavigationProperty Name="CLEANING_CYCLE" Relationship="Self.FK__CLEANING___Conta__0B91BA14" FromRole="CONTAINER" ToRole="CLEANING_CYCLE" />
+          <NavigationProperty Name="PARTNER_BUSINESS" Relationship="Self.FK__CONTAINER__Busin__5EBF139D" FromRole="CONTAINER" ToRole="PARTNER_BUSINESS" />
+          <NavigationProperty Name="CUP" Relationship="Self.FK__CUP__ContainerID__6477ECF3" FromRole="CONTAINER" ToRole="CUP" />
+          <NavigationProperty Name="FOOD_BOX" Relationship="Self.FK__FOOD_BOX__Contai__6B24EA82" FromRole="CONTAINER" ToRole="FOOD_BOX" />
+          <NavigationProperty Name="LOANs" Relationship="Self.FK__LOAN__ContainerI__74AE54BC" FromRole="CONTAINER" ToRole="LOAN" />
+        </EntityType>
+        <EntityType Name="CUP">
+          <Key>
+            <PropertyRef Name="ContainerID" />
+          </Key>
+          <Property Name="ContainerID" Type="Int32" Nullable="false" />
+          <Property Name="HasLid" Type="Boolean" Nullable="false" />
+          <Property Name="ModifiedAt" Type="DateTime" Nullable="false" Precision="3" />
+          <NavigationProperty Name="CONTAINER" Relationship="Self.FK__CUP__ContainerID__6477ECF3" FromRole="CUP" ToRole="CONTAINER" />
+        </EntityType>
+        <EntityType Name="CUSTOMER">
+          <Key>
+            <PropertyRef Name="CustomerID" />
+          </Key>
+          <Property Name="CustomerID" Type="Int32" Nullable="false" annotation:StoreGeneratedPattern="Identity" />
+          <Property Name="FirstName" Type="String" MaxLength="50" FixedLength="false" Unicode="true" Nullable="false" />
+          <Property Name="LastName" Type="String" MaxLength="50" FixedLength="false" Unicode="true" Nullable="false" />
+          <Property Name="Email" Type="String" MaxLength="100" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="Phone" Type="String" MaxLength="20" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="RegistrationDate" Type="DateTime" Nullable="false" Precision="0" />
+          <Property Name="DepositBalance" Type="Decimal" Precision="10" Scale="2" Nullable="false" />
+          <Property Name="ModifiedAt" Type="DateTime" Nullable="false" Precision="3" />
+          <NavigationProperty Name="DEPOSIT_TRANSACTION" Relationship="Self.FK__DEPOSIT_T__Custo__01142BA1" FromRole="CUSTOMER" ToRole="DEPOSIT_TRANSACTION" />
+          <NavigationProperty Name="LOANs" Relationship="Self.FK__LOAN__CustomerID__73BA3083" FromRole="CUSTOMER" ToRole="LOAN" />
+        </EntityType>
+        <EntityType Name="DEPOSIT_TRANSACTION">
+          <Key>
+            <PropertyRef Name="TransactionID" />
+          </Key>
+          <Property Name="TransactionID" Type="Int32" Nullable="false" annotation:StoreGeneratedPattern="Identity" />
+          <Property Name="CustomerID" Type="Int32" Nullable="false" />
+          <Property Name="LoanID" Type="Int32" />
+          <Property Name="TransactionDateTime" Type="DateTime" Nullable="false" Precision="3" />
+          <Property Name="Amount" Type="Decimal" Precision="10" Scale="2" Nullable="false" />
+          <Property Name="Type" Type="String" MaxLength="15" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="PaymentMethod" Type="String" MaxLength="10" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="ModifiedAt" Type="DateTime" Nullable="false" Precision="3" />
+          <NavigationProperty Name="CUSTOMER" Relationship="Self.FK__DEPOSIT_T__Custo__01142BA1" FromRole="DEPOSIT_TRANSACTION" ToRole="CUSTOMER" />
+          <NavigationProperty Name="LOAN" Relationship="Self.FK__DEPOSIT_T__LoanI__02084FDA" FromRole="DEPOSIT_TRANSACTION" ToRole="LOAN" />
+        </EntityType>
+        <EntityType Name="FOOD_BOX">
+          <Key>
+            <PropertyRef Name="ContainerID" />
+          </Key>
+          <Property Name="ContainerID" Type="Int32" Nullable="false" />
+          <Property Name="CompartmentCount" Type="Int32" Nullable="false" />
+          <Property Name="IsMicrowaveSafe" Type="Boolean" Nullable="false" />
+          <Property Name="ModifiedAt" Type="DateTime" Nullable="false" Precision="3" />
+          <NavigationProperty Name="CONTAINER" Relationship="Self.FK__FOOD_BOX__Contai__6B24EA82" FromRole="FOOD_BOX" ToRole="CONTAINER" />
+        </EntityType>
+        <EntityType Name="LOAN">
+          <Key>
+            <PropertyRef Name="LoanID" />
+          </Key>
+          <Property Name="LoanID" Type="Int32" Nullable="false" annotation:StoreGeneratedPattern="Identity" />
+          <Property Name="CustomerID" Type="Int32" Nullable="false" />
+          <Property Name="ContainerID" Type="Int32" Nullable="false" />
+          <Property Name="IssueBusinessID" Type="Int32" Nullable="false" />
+          <Property Name="BorrowDateTime" Type="DateTime" Nullable="false" Precision="3" />
+          <Property Name="DepositAmount" Type="Decimal" Precision="10" Scale="2" Nullable="false" />
+          <Property Name="Status" Type="String" MaxLength="10" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="ReturnBusinessID" Type="Int32" />
+          <Property Name="ReturnDateTime" Type="DateTime" Precision="3" />
+          <Property Name="ReturnCondition" Type="String" MaxLength="10" FixedLength="false" Unicode="false" />
+          <Property Name="RefundAmount" Type="Decimal" Precision="10" Scale="2" />
+          <Property Name="ModifiedAt" Type="DateTime" Nullable="false" Precision="3" />
+          <NavigationProperty Name="CONTAINER" Relationship="Self.FK__LOAN__ContainerI__74AE54BC" FromRole="LOAN" ToRole="CONTAINER" />
+          <NavigationProperty Name="CUSTOMER" Relationship="Self.FK__LOAN__CustomerID__73BA3083" FromRole="LOAN" ToRole="CUSTOMER" />
+          <NavigationProperty Name="DEPOSIT_TRANSACTION" Relationship="Self.FK__DEPOSIT_T__LoanI__02084FDA" FromRole="LOAN" ToRole="DEPOSIT_TRANSACTION" />
+          <NavigationProperty Name="PARTNER_BUSINESS" Relationship="Self.FK__LOAN__IssueBusin__75A278F5" FromRole="LOAN" ToRole="PARTNER_BUSINESS" />
+          <NavigationProperty Name="PARTNER_BUSINESS1" Relationship="Self.FK__LOAN__ReturnBusi__76969D2E" FromRole="LOAN" ToRole="PARTNER_BUSINESS" />
+        </EntityType>
+        <EntityType Name="PARTNER_BUSINESS">
+          <Key>
+            <PropertyRef Name="BusinessID" />
+          </Key>
+          <Property Name="BusinessID" Type="Int32" Nullable="false" annotation:StoreGeneratedPattern="Identity" />
+          <Property Name="Name" Type="String" MaxLength="100" FixedLength="false" Unicode="true" Nullable="false" />
+          <Property Name="Type" Type="String" MaxLength="20" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="Address" Type="String" MaxLength="200" FixedLength="false" Unicode="true" Nullable="false" />
+          <Property Name="District" Type="String" MaxLength="50" FixedLength="false" Unicode="true" Nullable="false" />
+          <Property Name="ContactPhone" Type="String" MaxLength="20" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="JoinDate" Type="DateTime" Nullable="false" Precision="0" />
+          <Property Name="ModifiedAt" Type="DateTime" Nullable="false" Precision="3" />
+          <NavigationProperty Name="APP_USER" Relationship="Self.FK__APP_USER__Busine__1332DBDC" FromRole="PARTNER_BUSINESS" ToRole="APP_USER" />
+          <NavigationProperty Name="CONTAINERs" Relationship="Self.FK__CONTAINER__Busin__5EBF139D" FromRole="PARTNER_BUSINESS" ToRole="CONTAINER" />
+          <NavigationProperty Name="LOANs" Relationship="Self.FK__LOAN__IssueBusin__75A278F5" FromRole="PARTNER_BUSINESS" ToRole="LOAN" />
+          <NavigationProperty Name="LOANs1" Relationship="Self.FK__LOAN__ReturnBusi__76969D2E" FromRole="PARTNER_BUSINESS" ToRole="LOAN" />
+        </EntityType>
+        <EntityType Name="sysdiagram">
+          <Key>
+            <PropertyRef Name="diagram_id" />
+          </Key>
+          <Property Name="name" Type="String" MaxLength="128" FixedLength="false" Unicode="true" Nullable="false" />
+          <Property Name="principal_id" Type="Int32" Nullable="false" />
+          <Property Name="diagram_id" Type="Int32" Nullable="false" annotation:StoreGeneratedPattern="Identity" />
+          <Property Name="version" Type="Int32" />
+          <Property Name="definition" Type="Binary" MaxLength="Max" FixedLength="false" />
+        </EntityType>
+        <EntityType Name="WASHING_FACILITY">
+          <Key>
+            <PropertyRef Name="FacilityID" />
+          </Key>
+          <Property Name="FacilityID" Type="Int32" Nullable="false" annotation:StoreGeneratedPattern="Identity" />
+          <Property Name="Name" Type="String" MaxLength="100" FixedLength="false" Unicode="true" Nullable="false" />
+          <Property Name="Address" Type="String" MaxLength="200" FixedLength="false" Unicode="true" Nullable="false" />
+          <Property Name="DailyCapacity" Type="Int32" Nullable="false" />
+          <Property Name="HygieneCertificateNo" Type="String" MaxLength="30" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="ModifiedAt" Type="DateTime" Nullable="false" Precision="3" />
+          <NavigationProperty Name="CLEANING_CYCLE" Relationship="Self.FK__CLEANING___Facil__0C85DE4D" FromRole="WASHING_FACILITY" ToRole="CLEANING_CYCLE" />
+        </EntityType>
+        <EntityType Name="BUSINESS_STOCK">
+          <Key>
+            <PropertyRef Name="BusinessID" />
+            <PropertyRef Name="BusinessName" />
+          </Key>
+          <Property Name="BusinessID" Type="Int32" Nullable="false" />
+          <Property Name="BusinessName" Type="String" MaxLength="100" FixedLength="false" Unicode="true" Nullable="false" />
+          <Property Name="AvailableStock" Type="Int32" />
+        </EntityType>
+        <EntityType Name="CONTAINER_USE">
+          <Key>
+            <PropertyRef Name="ContainerID" />
+            <PropertyRef Name="ContainerType" />
+            <PropertyRef Name="Status" />
+          </Key>
+          <Property Name="ContainerID" Type="Int32" Nullable="false" />
+          <Property Name="ContainerType" Type="String" MaxLength="10" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="Status" Type="String" MaxLength="15" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="UseCount" Type="Int32" />
+        </EntityType>
+        <EntityType Name="OVERDUE_LOANS">
+          <Key>
+            <PropertyRef Name="LoanID" />
+            <PropertyRef Name="CustomerID" />
+            <PropertyRef Name="FirstName" />
+            <PropertyRef Name="LastName" />
+            <PropertyRef Name="Phone" />
+            <PropertyRef Name="ContainerID" />
+            <PropertyRef Name="BorrowDateTime" />
+          </Key>
+          <Property Name="LoanID" Type="Int32" Nullable="false" />
+          <Property Name="CustomerID" Type="Int32" Nullable="false" />
+          <Property Name="FirstName" Type="String" MaxLength="50" FixedLength="false" Unicode="true" Nullable="false" />
+          <Property Name="LastName" Type="String" MaxLength="50" FixedLength="false" Unicode="true" Nullable="false" />
+          <Property Name="Phone" Type="String" MaxLength="20" FixedLength="false" Unicode="false" Nullable="false" />
+          <Property Name="ContainerID" Type="Int32" Nullable="false" />
+          <Property Name="BorrowDateTime" Type="DateTime" Nullable="false" Precision="3" />
+          <Property Name="DueDate" Type="DateTime" Precision="3" />
+          <Property Name="DaysLate" Type="Int32" />
+        </EntityType>
+        <Association Name="FK__APP_USER__Busine__1332DBDC">
+          <End Role="PARTNER_BUSINESS" Type="Self.PARTNER_BUSINESS" Multiplicity="0..1">
+            <OnDelete Action="Cascade" />
+          </End>
+          <End Role="APP_USER" Type="Self.APP_USER" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="PARTNER_BUSINESS">
+              <PropertyRef Name="BusinessID" />
+            </Principal>
+            <Dependent Role="APP_USER">
+              <PropertyRef Name="BusinessID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__CLEANING___Conta__0B91BA14">
+          <End Role="CONTAINER" Type="Self.CONTAINER" Multiplicity="1">
+            <OnDelete Action="Cascade" />
+          </End>
+          <End Role="CLEANING_CYCLE" Type="Self.CLEANING_CYCLE" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="CONTAINER">
+              <PropertyRef Name="ContainerID" />
+            </Principal>
+            <Dependent Role="CLEANING_CYCLE">
+              <PropertyRef Name="ContainerID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__CLEANING___Facil__0C85DE4D">
+          <End Role="WASHING_FACILITY" Type="Self.WASHING_FACILITY" Multiplicity="1">
+            <OnDelete Action="Cascade" />
+          </End>
+          <End Role="CLEANING_CYCLE" Type="Self.CLEANING_CYCLE" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="WASHING_FACILITY">
+              <PropertyRef Name="FacilityID" />
+            </Principal>
+            <Dependent Role="CLEANING_CYCLE">
+              <PropertyRef Name="FacilityID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__CONTAINER__Busin__5EBF139D">
+          <End Role="PARTNER_BUSINESS" Type="Self.PARTNER_BUSINESS" Multiplicity="0..1" />
+          <End Role="CONTAINER" Type="Self.CONTAINER" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="PARTNER_BUSINESS">
+              <PropertyRef Name="BusinessID" />
+            </Principal>
+            <Dependent Role="CONTAINER">
+              <PropertyRef Name="BusinessID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__CUP__ContainerID__6477ECF3">
+          <End Role="CONTAINER" Type="Self.CONTAINER" Multiplicity="1">
+            <OnDelete Action="Cascade" />
+          </End>
+          <End Role="CUP" Type="Self.CUP" Multiplicity="0..1" />
+          <ReferentialConstraint>
+            <Principal Role="CONTAINER">
+              <PropertyRef Name="ContainerID" />
+            </Principal>
+            <Dependent Role="CUP">
+              <PropertyRef Name="ContainerID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__FOOD_BOX__Contai__6B24EA82">
+          <End Role="CONTAINER" Type="Self.CONTAINER" Multiplicity="1">
+            <OnDelete Action="Cascade" />
+          </End>
+          <End Role="FOOD_BOX" Type="Self.FOOD_BOX" Multiplicity="0..1" />
+          <ReferentialConstraint>
+            <Principal Role="CONTAINER">
+              <PropertyRef Name="ContainerID" />
+            </Principal>
+            <Dependent Role="FOOD_BOX">
+              <PropertyRef Name="ContainerID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__LOAN__ContainerI__74AE54BC">
+          <End Role="CONTAINER" Type="Self.CONTAINER" Multiplicity="1">
+            <OnDelete Action="Cascade" />
+          </End>
+          <End Role="LOAN" Type="Self.LOAN" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="CONTAINER">
+              <PropertyRef Name="ContainerID" />
+            </Principal>
+            <Dependent Role="LOAN">
+              <PropertyRef Name="ContainerID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__DEPOSIT_T__Custo__01142BA1">
+          <End Role="CUSTOMER" Type="Self.CUSTOMER" Multiplicity="1" />
+          <End Role="DEPOSIT_TRANSACTION" Type="Self.DEPOSIT_TRANSACTION" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="CUSTOMER">
+              <PropertyRef Name="CustomerID" />
+            </Principal>
+            <Dependent Role="DEPOSIT_TRANSACTION">
+              <PropertyRef Name="CustomerID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__LOAN__CustomerID__73BA3083">
+          <End Role="CUSTOMER" Type="Self.CUSTOMER" Multiplicity="1">
+            <OnDelete Action="Cascade" />
+          </End>
+          <End Role="LOAN" Type="Self.LOAN" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="CUSTOMER">
+              <PropertyRef Name="CustomerID" />
+            </Principal>
+            <Dependent Role="LOAN">
+              <PropertyRef Name="CustomerID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__DEPOSIT_T__LoanI__02084FDA">
+          <End Role="LOAN" Type="Self.LOAN" Multiplicity="0..1">
+            <OnDelete Action="Cascade" />
+          </End>
+          <End Role="DEPOSIT_TRANSACTION" Type="Self.DEPOSIT_TRANSACTION" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="LOAN">
+              <PropertyRef Name="LoanID" />
+            </Principal>
+            <Dependent Role="DEPOSIT_TRANSACTION">
+              <PropertyRef Name="LoanID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__LOAN__IssueBusin__75A278F5">
+          <End Role="PARTNER_BUSINESS" Type="Self.PARTNER_BUSINESS" Multiplicity="1" />
+          <End Role="LOAN" Type="Self.LOAN" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="PARTNER_BUSINESS">
+              <PropertyRef Name="BusinessID" />
+            </Principal>
+            <Dependent Role="LOAN">
+              <PropertyRef Name="IssueBusinessID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <Association Name="FK__LOAN__ReturnBusi__76969D2E">
+          <End Role="PARTNER_BUSINESS" Type="Self.PARTNER_BUSINESS" Multiplicity="0..1" />
+          <End Role="LOAN" Type="Self.LOAN" Multiplicity="*" />
+          <ReferentialConstraint>
+            <Principal Role="PARTNER_BUSINESS">
+              <PropertyRef Name="BusinessID" />
+            </Principal>
+            <Dependent Role="LOAN">
+              <PropertyRef Name="ReturnBusinessID" />
+            </Dependent>
+          </ReferentialConstraint>
+        </Association>
+        <EntityContainer Name="EcoLoopDBEntities" annotation:LazyLoadingEnabled="true">
+          <EntitySet Name="APP_USER" EntityType="Self.APP_USER" />
+          <EntitySet Name="CLEANING_CYCLE" EntityType="Self.CLEANING_CYCLE" />
+          <EntitySet Name="CONTAINERs" EntityType="Self.CONTAINER" />
+          <EntitySet Name="CUPs" EntityType="Self.CUP" />
+          <EntitySet Name="CUSTOMERs" EntityType="Self.CUSTOMER" />
+          <EntitySet Name="DEPOSIT_TRANSACTION" EntityType="Self.DEPOSIT_TRANSACTION" />
+          <EntitySet Name="FOOD_BOX" EntityType="Self.FOOD_BOX" />
+          <EntitySet Name="LOANs" EntityType="Self.LOAN" />
+          <EntitySet Name="PARTNER_BUSINESS" EntityType="Self.PARTNER_BUSINESS" />
+          <EntitySet Name="sysdiagrams" EntityType="Self.sysdiagram" />
+          <EntitySet Name="WASHING_FACILITY" EntityType="Self.WASHING_FACILITY" />
+          <EntitySet Name="BUSINESS_STOCK" EntityType="Self.BUSINESS_STOCK" />
+          <EntitySet Name="CONTAINER_USE" EntityType="Self.CONTAINER_USE" />
+          <EntitySet Name="OVERDUE_LOANS" EntityType="Self.OVERDUE_LOANS" />
+          <AssociationSet Name="FK__APP_USER__Busine__1332DBDC" Association="Self.FK__APP_USER__Busine__1332DBDC">
+            <End Role="PARTNER_BUSINESS" EntitySet="PARTNER_BUSINESS" />
+            <End Role="APP_USER" EntitySet="APP_USER" />
+          </AssociationSet>
+          <AssociationSet Name="FK__CLEANING___Conta__0B91BA14" Association="Self.FK__CLEANING___Conta__0B91BA14">
+            <End Role="CONTAINER" EntitySet="CONTAINERs" />
+            <End Role="CLEANING_CYCLE" EntitySet="CLEANING_CYCLE" />
+          </AssociationSet>
+          <AssociationSet Name="FK__CLEANING___Facil__0C85DE4D" Association="Self.FK__CLEANING___Facil__0C85DE4D">
+            <End Role="WASHING_FACILITY" EntitySet="WASHING_FACILITY" />
+            <End Role="CLEANING_CYCLE" EntitySet="CLEANING_CYCLE" />
+          </AssociationSet>
+          <AssociationSet Name="FK__CONTAINER__Busin__5EBF139D" Association="Self.FK__CONTAINER__Busin__5EBF139D">
+            <End Role="PARTNER_BUSINESS" EntitySet="PARTNER_BUSINESS" />
+            <End Role="CONTAINER" EntitySet="CONTAINERs" />
+          </AssociationSet>
+          <AssociationSet Name="FK__CUP__ContainerID__6477ECF3" Association="Self.FK__CUP__ContainerID__6477ECF3">
+            <End Role="CONTAINER" EntitySet="CONTAINERs" />
+            <End Role="CUP" EntitySet="CUPs" />
+          </AssociationSet>
+          <AssociationSet Name="FK__FOOD_BOX__Contai__6B24EA82" Association="Self.FK__FOOD_BOX__Contai__6B24EA82">
+            <End Role="CONTAINER" EntitySet="CONTAINERs" />
+            <End Role="FOOD_BOX" EntitySet="FOOD_BOX" />
+          </AssociationSet>
+          <AssociationSet Name="FK__LOAN__ContainerI__74AE54BC" Association="Self.FK__LOAN__ContainerI__74AE54BC">
+            <End Role="CONTAINER" EntitySet="CONTAINERs" />
+            <End Role="LOAN" EntitySet="LOANs" />
+          </AssociationSet>
+          <AssociationSet Name="FK__DEPOSIT_T__Custo__01142BA1" Association="Self.FK__DEPOSIT_T__Custo__01142BA1">
+            <End Role="CUSTOMER" EntitySet="CUSTOMERs" />
+            <End Role="DEPOSIT_TRANSACTION" EntitySet="DEPOSIT_TRANSACTION" />
+          </AssociationSet>
+          <AssociationSet Name="FK__LOAN__CustomerID__73BA3083" Association="Self.FK__LOAN__CustomerID__73BA3083">
+            <End Role="CUSTOMER" EntitySet="CUSTOMERs" />
+            <End Role="LOAN" EntitySet="LOANs" />
+          </AssociationSet>
+          <AssociationSet Name="FK__DEPOSIT_T__LoanI__02084FDA" Association="Self.FK__DEPOSIT_T__LoanI__02084FDA">
+            <End Role="LOAN" EntitySet="LOANs" />
+            <End Role="DEPOSIT_TRANSACTION" EntitySet="DEPOSIT_TRANSACTION" />
+          </AssociationSet>
+          <AssociationSet Name="FK__LOAN__IssueBusin__75A278F5" Association="Self.FK__LOAN__IssueBusin__75A278F5">
+            <End Role="PARTNER_BUSINESS" EntitySet="PARTNER_BUSINESS" />
+            <End Role="LOAN" EntitySet="LOANs" />
+          </AssociationSet>
+          <AssociationSet Name="FK__LOAN__ReturnBusi__76969D2E" Association="Self.FK__LOAN__ReturnBusi__76969D2E">
+            <End Role="PARTNER_BUSINESS" EntitySet="PARTNER_BUSINESS" />
+            <End Role="LOAN" EntitySet="LOANs" />
+          </AssociationSet>
+        </EntityContainer>
+      </Schema>
+    </edmx:ConceptualModels>
+    <!-- C-S mapping content -->
+    <edmx:Mappings>
+      <Mapping Space="C-S" xmlns="http://schemas.microsoft.com/ado/2009/11/mapping/cs">
+        <EntityContainerMapping StorageEntityContainer="EcoLoopDBModelStoreContainer" CdmEntityContainer="EcoLoopDBEntities">
+          <EntitySetMapping Name="APP_USER">
+            <EntityTypeMapping TypeName="EcoLoopDBModel.APP_USER">
+              <MappingFragment StoreEntitySet="APP_USER">
+                <ScalarProperty Name="UserID" ColumnName="UserID" />
+                <ScalarProperty Name="Username" ColumnName="Username" />
+                <ScalarProperty Name="PasswordHash" ColumnName="PasswordHash" />
+                <ScalarProperty Name="FullName" ColumnName="FullName" />
+                <ScalarProperty Name="Role" ColumnName="Role" />
+                <ScalarProperty Name="BusinessID" ColumnName="BusinessID" />
+                <ScalarProperty Name="IsActive" ColumnName="IsActive" />
+                <ScalarProperty Name="ModifiedAt" ColumnName="ModifiedAt" />
+              </MappingFragment>
+            </EntityTypeMapping>
+          </EntitySetMapping>
+          <EntitySetMapping Name="CLEANING_CYCLE">
+            <EntityTypeMapping TypeName="EcoLoopDBModel.CLEANING_CYCLE">
+              <MappingFragment StoreEntitySet="CLEANING_CYCLE">
+                <ScalarProperty Name="CycleID" ColumnName="CycleID" />
+                <ScalarProperty Name="ContainerID" ColumnName="ContainerID" />
+                <ScalarProperty Name="CycleNumber" ColumnName="CycleNumber" />
+                <ScalarProperty Name="FacilityID" ColumnName="FacilityID" />
+                <ScalarProperty Name="CycleDate" ColumnName="CycleDate" />
+                <ScalarProperty Name="Temperature" ColumnName="Temperature" />
+                <ScalarProperty Name="Result" ColumnName="Result" />
+                <ScalarProperty Name="ModifiedAt" ColumnName="ModifiedAt" />
+              </MappingFragment>
+            </EntityTypeMapping>
+          </EntitySetMapping>
+          <EntitySetMapping Name="CONTAINERs">
+            <EntityTypeMapping TypeName="EcoLoopDBModel.CONTAINER">
+              <MappingFragment StoreEntitySet="CONTAINER">
+                <ScalarProperty Name="ContainerID" ColumnName="ContainerID" />
+                <ScalarProperty Name="ContainerType" ColumnName="ContainerType" />
+                <ScalarProperty Name="Material" ColumnName="Material" />
+                <ScalarProperty Name="Volume" ColumnName="Volume" />
+                <ScalarProperty Name="PurchaseDate" ColumnName="PurchaseDate" />
+                <ScalarProperty Name="Status" ColumnName="Status" />
+                <ScalarProperty Name="BusinessID" ColumnName="BusinessID" />
+                <ScalarProperty Name="ModifiedAt" ColumnName="ModifiedAt" />
+              </MappingFragment>
+            </EntityTypeMapping>
+          </EntitySetMapping>
+          <EntitySetMapping Name="CUPs">
+            <EntityTypeMapping TypeName="EcoLoopDBModel.CUP">
+              <MappingFragment StoreEntitySet="CUP">
+                <ScalarProperty Name="ContainerID" ColumnName="ContainerID" />
+                <ScalarProperty Name="HasLid" ColumnName="HasLid" />
+                <ScalarProperty Name="ModifiedAt" ColumnName="ModifiedAt" />
+              </MappingFragment>
+            </EntityTypeMapping>
+          </EntitySetMapping>
+          <EntitySetMapping Name="CUSTOMERs">
+            <EntityTypeMapping TypeName="EcoLoopDBModel.CUSTOMER">
+              <MappingFragment StoreEntitySet="CUSTOMER">
+                <ScalarProperty Name="CustomerID" ColumnName="CustomerID" />
+                <ScalarProperty Name="FirstName" ColumnName="FirstName" />
+                <ScalarProperty Name="LastName" ColumnName="LastName" />
+                <ScalarProperty Name="Email" ColumnName="Email" />
+                <ScalarProperty Name="Phone" ColumnName="Phone" />
+                <ScalarProperty Name="RegistrationDate" ColumnName="RegistrationDate" />
+                <ScalarProperty Name="DepositBalance" ColumnName="DepositBalance" />
+                <ScalarProperty Name="ModifiedAt" ColumnName="ModifiedAt" />
+              </MappingFragment>
+            </EntityTypeMapping>
+          </EntitySetMapping>
+          <EntitySetMapping Name="DEPOSIT_TRANSACTION">
+            <EntityTypeMapping TypeName="EcoLoopDBModel.DEPOSIT_TRANSACTION">
+              <MappingFragment StoreEntitySet="DEPOSIT_TRANSACTION">
+                <ScalarProperty Name="TransactionID" ColumnName="TransactionID" />
+                <ScalarProperty Name="CustomerID" ColumnName="CustomerID" />
+                <ScalarProperty Name="LoanID" ColumnName="LoanID" />
+                <ScalarProperty Name="TransactionDateTime" ColumnName="TransactionDateTime" />
+                <ScalarProperty Name="Amount" ColumnName="Amount" />
+                <ScalarProperty Name="Type" ColumnName="Type" />
+                <ScalarProperty Name="PaymentMethod" ColumnName="PaymentMethod" />
+                <ScalarProperty Name="ModifiedAt" ColumnName="ModifiedAt" />
+              </MappingFragment>
+            </EntityTypeMapping>
+          </EntitySetMapping>
+          <EntitySetMapping Name="FOOD_BOX">
+            <EntityTypeMapping TypeName="EcoLoopDBModel.FOOD_BOX">
+              <MappingFragment StoreEntitySet="FOOD_BOX">
+                <ScalarProperty Name="ContainerID" ColumnName="ContainerID" />
+                <ScalarProperty Name="CompartmentCount" ColumnName="CompartmentCount" />
+                <ScalarProperty Name="IsMicrowaveSafe" ColumnName="IsMicrowaveSafe" />
+                <ScalarProperty Name="ModifiedAt" ColumnName="ModifiedAt" />
+              </MappingFragment>
+            </EntityTypeMapping>
+          </EntitySetMapping>
+          <EntitySetMapping Name="LOANs">
+            <EntityTypeMapping TypeName="EcoLoopDBModel.LOAN">
+              <MappingFragment StoreEntitySet="LOAN">
+                <ScalarProperty Name="LoanID" ColumnName="LoanID" />
+                <ScalarProperty Name="CustomerID" ColumnName="CustomerID" />
+                <ScalarProperty Name="ContainerID" ColumnName="ContainerID" />
+                <ScalarProperty Name="IssueBusinessID" ColumnName="IssueBusinessID" />
+                <ScalarProperty Name="BorrowDateTime" ColumnName="BorrowDateTime" />
+                <ScalarProperty Name="DepositAmount" ColumnName="DepositAmount" />
+                <ScalarProperty Name="Status" ColumnName="Status" />
+                <ScalarProperty Name="ReturnBusinessID" ColumnName="ReturnBusinessID" />
+                <ScalarProperty Name="ReturnDateTime" ColumnName="ReturnDateTime" />
+                <ScalarProperty Name="ReturnCondition" ColumnName="ReturnCondition" />
+                <ScalarProperty Name="RefundAmount" ColumnName="RefundAmount" />
+                <ScalarProperty Name="ModifiedAt" ColumnName="ModifiedAt" />
+              </MappingFragment>
+            </EntityTypeMapping>
+          </EntitySetMapping>
+          <EntitySetMapping Name="PARTNER_BUSINESS">
+            <EntityTypeMapping TypeName="EcoLoopDBModel.PARTNER_BUSINESS">
+              <MappingFragment StoreEntitySet="PARTNER_BUSINESS">
+                <ScalarProperty Name="BusinessID" ColumnName="BusinessID" />
+                <ScalarProperty Name="Name" ColumnName="Name" />
+                <ScalarProperty Name="Type" ColumnName="Type" />
+                <ScalarProperty Name="Address" ColumnName="Address" />
+                <ScalarProperty Name="District" ColumnName="District" />
+                <ScalarProperty Name="ContactPhone" ColumnName="ContactPhone" />
+                <ScalarProperty Name="JoinDate" ColumnName="JoinDate" />
+                <ScalarProperty Name="ModifiedAt" ColumnName="ModifiedAt" />
+              </MappingFragment>
+            </EntityTypeMapping>
+          </EntitySetMapping>
+          <EntitySetMapping Name="sysdiagrams">
+            <EntityTypeMapping TypeName="EcoLoopDBModel.sysdiagram">
+              <MappingFragment StoreEntitySet="sysdiagrams">
+                <ScalarProperty Name="name" ColumnName="name" />
+                <ScalarProperty Name="principal_id" ColumnName="principal_id" />
+                <ScalarProperty Name="diagram_id" ColumnName="diagram_id" />
+                <ScalarProperty Name="version" ColumnName="version" />
+                <ScalarProperty Name="definition" ColumnName="definition" />
+              </MappingFragment>
+            </EntityTypeMapping>
+          </EntitySetMapping>
+          <EntitySetMapping Name="WASHING_FACILITY">
+            <EntityTypeMapping TypeName="EcoLoopDBModel.WASHING_FACILITY">
+              <MappingFragment StoreEntitySet="WASHING_FACILITY">
+                <ScalarProperty Name="FacilityID" ColumnName="FacilityID" />
+                <ScalarProperty Name="Name" ColumnName="Name" />
+                <ScalarProperty Name="Address" ColumnName="Address" />
+                <ScalarProperty Name="DailyCapacity" ColumnName="DailyCapacity" />
+                <ScalarProperty Name="HygieneCertificateNo" ColumnName="HygieneCertificateNo" />
+                <ScalarProperty Name="ModifiedAt" ColumnName="ModifiedAt" />
+              </MappingFragment>
+            </EntityTypeMapping>
+          </EntitySetMapping>
+          <EntitySetMapping Name="BUSINESS_STOCK">
+            <EntityTypeMapping TypeName="EcoLoopDBModel.BUSINESS_STOCK">
+              <MappingFragment StoreEntitySet="BUSINESS_STOCK">
+                <ScalarProperty Name="BusinessID" ColumnName="BusinessID" />
+                <ScalarProperty Name="BusinessName" ColumnName="BusinessName" />
+                <ScalarProperty Name="AvailableStock" ColumnName="AvailableStock" />
+              </MappingFragment>
+            </EntityTypeMapping>
+          </EntitySetMapping>
+          <EntitySetMapping Name="CONTAINER_USE">
+            <EntityTypeMapping TypeName="EcoLoopDBModel.CONTAINER_USE">
+              <MappingFragment StoreEntitySet="CONTAINER_USE">
+                <ScalarProperty Name="ContainerID" ColumnName="ContainerID" />
+                <ScalarProperty Name="ContainerType" ColumnName="ContainerType" />
+                <ScalarProperty Name="Status" ColumnName="Status" />
+                <ScalarProperty Name="UseCount" ColumnName="UseCount" />
+              </MappingFragment>
+            </EntityTypeMapping>
+          </EntitySetMapping>
+          <EntitySetMapping Name="OVERDUE_LOANS">
+            <EntityTypeMapping TypeName="EcoLoopDBModel.OVERDUE_LOANS">
+              <MappingFragment StoreEntitySet="OVERDUE_LOANS">
+                <ScalarProperty Name="LoanID" ColumnName="LoanID" />
+                <ScalarProperty Name="CustomerID" ColumnName="CustomerID" />
+                <ScalarProperty Name="FirstName" ColumnName="FirstName" />
+                <ScalarProperty Name="LastName" ColumnName="LastName" />
+                <ScalarProperty Name="Phone" ColumnName="Phone" />
+                <ScalarProperty Name="ContainerID" ColumnName="ContainerID" />
+                <ScalarProperty Name="BorrowDateTime" ColumnName="BorrowDateTime" />
+                <ScalarProperty Name="DueDate" ColumnName="DueDate" />
+                <ScalarProperty Name="DaysLate" ColumnName="DaysLate" />
+              </MappingFragment>
+            </EntityTypeMapping>
+          </EntitySetMapping>
+        </EntityContainerMapping>
+      </Mapping>
+    </edmx:Mappings>
+  </edmx:Runtime>
+  <!-- EF Designer content (DO NOT EDIT MANUALLY BELOW HERE) -->
+  <Designer xmlns="http://schemas.microsoft.com/ado/2009/11/edmx">
+    <Connection>
+      <DesignerInfoPropertySet>
+        <DesignerProperty Name="MetadataArtifactProcessing" Value="EmbedInOutputAssembly" />
+      </DesignerInfoPropertySet>
+    </Connection>
+    <Options>
+      <DesignerInfoPropertySet>
+        <DesignerProperty Name="ValidateOnBuild" Value="true" />
+        <DesignerProperty Name="EnablePluralization" Value="true" />
+        <DesignerProperty Name="IncludeForeignKeysInModel" Value="true" />
+        <DesignerProperty Name="UseLegacyProvider" Value="false" />
+        <DesignerProperty Name="CodeGenerationStrategy" Value="None" />
+      </DesignerInfoPropertySet>
+    </Options>
+    <!-- Diagram content (shape and connector positions) -->
+    <Diagrams></Diagrams>
+  </Designer>
+</edmx:Edmx>

@@ -1,0 +1,295 @@
+﻿@page "/loans"
+@rendermode InteractiveServer
+@using EcoLoopData
+@using System.Data.Entity
+
+<h3>Loan Management</h3>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(isError ? "alert-danger" : "alert-success")">@message</div>
+}
+
+<!-- Create / Edit Form -->
+<div class="card p-3 mb-4">
+    <h5>@(editingId == null ? "Add New Loan" : $"Edit Loan (ID: {editingId})")</h5>
+    <div class="row g-2">
+        <div class="col-md-4">
+            <label class="form-label mb-1">Customer</label>
+            <select class="form-select" @bind="formModel.CustomerID">
+                <option value="0">-- Select Customer --</option>
+                @foreach (var c in customers)
+                {
+                    <option value="@c.CustomerID">@c.CustomerID - @c.FirstName @c.LastName</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label mb-1">Container ID</label>
+            <input type="number" class="form-control" @bind="formModel.ContainerID" />
+        </div>
+        <div class="col-md-2">
+            <label class="form-label mb-1">Issue Business ID</label>
+            <input type="number" class="form-control" @bind="formModel.IssueBusinessID" />
+        </div>
+        <div class="col-md-2">
+            <label class="form-label mb-1">Deposit Amount</label>
+            <input type="number" step="0.01" class="form-control" @bind="formModel.DepositAmount" />
+        </div>
+        <div class="col-md-2">
+            <label class="form-label mb-1">Status</label>
+            <input class="form-control" list="statusOptions" placeholder="e.g. Active" @bind="formModel.Status" />
+            <datalist id="statusOptions">
+                <option value="Active" />
+                <option value="Returned" />
+                <option value="Overdue" />
+                <option value="Lost" />
+            </datalist>
+        </div>
+
+        <!-- Return Fields (Optional) -->
+        <div class="col-md-2">
+            <label class="form-label mb-1">Return Business ID</label>
+            <input type="number" class="form-control" @bind="formModel.ReturnBusinessID" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label mb-1">Return Date</label>
+            <input type="datetime-local" class="form-control" @bind="formModel.ReturnDateTime" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label mb-1">Return Condition</label>
+            <input class="form-control" list="conditionOptions" placeholder="Optional" @bind="formModel.ReturnCondition" />
+            <datalist id="conditionOptions">
+                <option value="Good" />
+                <option value="Damaged" />
+                <option value="Lost" />
+            </datalist>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label mb-1">Refund Amount</label>
+            <input type="number" step="0.01" class="form-control" @bind="formModel.RefundAmount" />
+        </div>
+        <div class="col-md-2 d-flex align-items-end gap-2">
+            <button class="btn btn-primary w-100" @onclick="Save">
+                @(editingId == null ? "Add" : "Update")
+            </button>
+            @if (editingId != null)
+            {
+                <button class="btn btn-secondary" @onclick="ClearForm">Cancel</button>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Search -->
+<div class="mb-3 d-flex gap-2">
+    <input class="form-control w-50" placeholder="Search by customer name or status..." @bind="searchText" />
+    <button class="btn btn-outline-primary" @onclick="LoadList">Search</button>
+    <button class="btn btn-outline-secondary" @onclick="ClearSearch">Clear</button>
+</div>
+
+<!-- Loans Table -->
+<table class="table table-striped table-bordered table-sm align-middle">
+    <thead class="table-dark">
+        <tr>
+            <th>ID</th>
+            <th>Customer</th>
+            <th>Container ID</th>
+            <th>Issue Business</th>
+            <th>Borrow Date</th>
+            <th>Deposit</th>
+            <th>Status</th>
+            <th>Return Date</th>
+            <th>Return Condition</th>
+            <th>Refund</th>
+            <th>Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var l in loans)
+        {
+            <tr>
+                <td>@l.LoanID</td>
+                <td>@(l.CUSTOMER != null ? $"{l.CUSTOMER.FirstName} {l.CUSTOMER.LastName}" : $"ID: {l.CustomerID}")</td>
+                <td>@l.ContainerID</td>
+                <td>@l.IssueBusinessID</td>
+                <td>@l.BorrowDateTime.ToString("dd.MM.yyyy HH:mm")</td>
+                <td>@l.DepositAmount.ToString("N2")</td>
+                <td><span class="badge bg-info text-dark">@l.Status</span></td>
+                <td>@(l.ReturnDateTime?.ToString("dd.MM.yyyy HH:mm") ?? "-")</td>
+                <td>@(l.ReturnCondition ?? "-")</td>
+                <td>@(l.RefundAmount.HasValue ? l.RefundAmount.Value.ToString("N2") : "-")</td>
+                <td>
+                    <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(l)">Edit</button>
+                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(l.LoanID)">Delete</button>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<LOAN> loans = new();
+    private List<CUSTOMER> customers = new();
+    private LOAN formModel = new() { Status = "Active" };
+    private int? editingId = null;
+    private string searchText = "";
+    private string? message;
+    private bool isError = false;
+
+    protected override void OnInitialized()
+    {
+        LoadCustomers();
+        LoadList();
+    }
+
+    private void LoadCustomers()
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            customers = db.CUSTOMERs.OrderBy(c => c.FirstName).ToList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void LoadList()
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+
+            var query = db.LOANs.Include(l => l.CUSTOMER).AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(searchText))
+            {
+                var term = searchText.Trim();
+                query = query.Where(l =>
+                    ((l.CUSTOMER.FirstName ?? "") + " " + (l.CUSTOMER.LastName ?? "")).Contains(term) ||
+                    l.Status.Contains(term));
+            }
+
+            loans = query.OrderByDescending(l => l.LoanID).ToList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void Save()
+    {
+        if (formModel.CustomerID <= 0)
+        {
+            message = "Please select a customer.";
+            isError = true;
+            return;
+        }
+
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            var cleanCondition = string.IsNullOrWhiteSpace(formModel.ReturnCondition) ? null : formModel.ReturnCondition.Trim();
+
+            if (editingId == null)
+            {
+                formModel.BorrowDateTime = DateTime.Now;
+                formModel.ModifiedAt = DateTime.Now;
+                formModel.ReturnCondition = cleanCondition;
+                db.LOANs.Add(formModel);
+                db.SaveChanges();
+                ShowInfo("New loan added successfully.");
+            }
+            else
+            {
+                var existing = db.LOANs.FirstOrDefault(l => l.LoanID == editingId);
+                if (existing != null)
+                {
+                    existing.CustomerID = formModel.CustomerID;
+                    existing.ContainerID = formModel.ContainerID;
+                    existing.IssueBusinessID = formModel.IssueBusinessID;
+                    existing.DepositAmount = formModel.DepositAmount;
+                    existing.Status = formModel.Status;
+                    existing.ReturnBusinessID = formModel.ReturnBusinessID;
+                    existing.ReturnDateTime = formModel.ReturnDateTime;
+                    existing.ReturnCondition = cleanCondition;
+                    existing.RefundAmount = formModel.RefundAmount;
+                    existing.ModifiedAt = DateTime.Now;
+                    db.SaveChanges();
+                    ShowInfo("Loan updated successfully.");
+                }
+            }
+
+            ClearForm();
+            LoadList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void SelectForEdit(LOAN l)
+    {
+        editingId = l.LoanID;
+        formModel = new LOAN
+        {
+            CustomerID = l.CustomerID,
+            ContainerID = l.ContainerID,
+            IssueBusinessID = l.IssueBusinessID,
+            DepositAmount = l.DepositAmount,
+            Status = l.Status,
+            ReturnBusinessID = l.ReturnBusinessID,
+            ReturnDateTime = l.ReturnDateTime,
+            ReturnCondition = l.ReturnCondition,
+            RefundAmount = l.RefundAmount
+        };
+    }
+
+    private void Delete(int id)
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            var item = db.LOANs.FirstOrDefault(l => l.LoanID == id);
+            if (item != null)
+            {
+                db.LOANs.Remove(item);
+                db.SaveChanges();
+                ShowInfo("Loan deleted successfully.");
+                LoadList();
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void ClearSearch()
+    {
+        searchText = "";
+        LoadList();
+    }
+
+    private void ClearForm()
+    {
+        editingId = null;
+        formModel = new LOAN { Status = "Active" };
+    }
+
+    private void ShowInfo(string text)
+    {
+        message = text;
+        isError = false;
+    }
+
+    private void ShowError(Exception ex)
+    {
+        message = ex.InnerException?.InnerException?.Message ?? ex.InnerException?.Message ?? ex.Message;
+        isError = true;
+    }
+}

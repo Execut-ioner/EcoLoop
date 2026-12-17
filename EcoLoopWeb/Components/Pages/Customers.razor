@@ -1,0 +1,213 @@
+﻿@page "/customers"
+@rendermode InteractiveServer
+@using EcoLoopData
+
+<h3>Müşteri Yönetimi</h3>
+
+@if (!string.IsNullOrEmpty(mesaj))
+{
+    <div class="alert @(hataMi ? "alert-danger" : "alert-success")">@mesaj</div>
+}
+
+<!-- Ekleme / Düzenleme Formu -->
+<div class="card p-3 mb-4">
+    <h5>@(duzenlenenId == null ? "Yeni Müşteri Ekle" : $"Müşteri Düzenle (ID: {duzenlenenId})")</h5>
+    <div class="row g-2">
+        <div class="col-md-3">
+            <input class="form-control" placeholder="Ad" @bind="formModel.FirstName" />
+        </div>
+        <div class="col-md-3">
+            <input class="form-control" placeholder="Soyad" @bind="formModel.LastName" />
+        </div>
+        <div class="col-md-3">
+            <input class="form-control" placeholder="E-posta" @bind="formModel.Email" />
+        </div>
+        <div class="col-md-3">
+            <input class="form-control" placeholder="Telefon" @bind="formModel.Phone" />
+        </div>
+        <div class="col-md-3">
+            <input type="number" step="0.01" class="form-control" placeholder="Depozito Bakiyesi" @bind="formModel.DepositBalance" />
+        </div>
+        <div class="col-md-9 d-flex gap-2">
+            <button class="btn btn-primary" @onclick="Kaydet">
+                @(duzenlenenId == null ? "Ekle" : "Güncelle")
+            </button>
+            @if (duzenlenenId != null)
+            {
+                <button class="btn btn-secondary" @onclick="FormuTemizle">İptal</button>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- LINQ ile Arama -->
+<div class="mb-3 d-flex gap-2">
+    <input class="form-control w-50" placeholder="Ad, soyad veya e-posta ile ara..." @bind="aramaMetni" />
+    <button class="btn btn-outline-primary" @onclick="ListeyiYukle">Ara</button>
+    <button class="btn btn-outline-secondary" @onclick="AramayiTemizle">Temizle</button>
+</div>
+
+<!-- Müşteri Tablosu -->
+<table class="table table-striped table-bordered">
+    <thead class="table-dark">
+        <tr>
+            <th>ID</th>
+            <th>Ad Soyad</th>
+            <th>E-posta</th>
+            <th>Telefon</th>
+            <th>Bakiye</th>
+            <th>Kayıt Tarihi</th>
+            <th>İşlemler</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var c in customers)
+        {
+            <tr>
+                <td>@c.CustomerID</td>
+                <td>@c.FirstName @c.LastName</td>
+                <td>@c.Email</td>
+                <td>@c.Phone</td>
+                <td>@c.DepositBalance.ToString("N2") ₺</td>
+                <td>@c.RegistrationDate.ToString("dd.MM.yyyy")</td>
+                <td>
+                    <button class="btn btn-sm btn-warning me-1" @onclick="() => DuzenleSec(c)">Düzenle</button>
+                    <button class="btn btn-sm btn-danger" @onclick="() => Sil(c.CustomerID)">Sil</button>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<CUSTOMER> customers = new();
+    private CUSTOMER formModel = new();
+    private int? duzenlenenId = null;
+    private string aramaMetni = "";
+    private string? mesaj;
+    private bool hataMi = false;
+
+    protected override void OnInitialized()
+    {
+        ListeyiYukle();
+    }
+
+    private void ListeyiYukle()
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            var sorgu = db.CUSTOMERs.AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(aramaMetni))
+            {
+                var aranan = aramaMetni.Trim();
+                sorgu = sorgu.Where(c =>
+                    (c.FirstName + " " + c.LastName).Contains(aranan) ||
+                    c.Email.Contains(aranan));
+            }
+
+            customers = sorgu.OrderByDescending(c => c.CustomerID).ToList();
+        }
+        catch (Exception ex)
+        {
+            HataGoster(ex);
+        }
+    }
+
+    private void Kaydet()
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+
+            if (duzenlenenId == null)
+            {
+                formModel.RegistrationDate = DateTime.Now;
+                formModel.ModifiedAt = DateTime.Now;
+                db.CUSTOMERs.Add(formModel);
+                db.SaveChanges();
+                BilgiGoster("Yeni müşteri eklendi.");
+            }
+            else
+            {
+                var mevcut = db.CUSTOMERs.FirstOrDefault(c => c.CustomerID == duzenlenenId);
+                if (mevcut != null)
+                {
+                    mevcut.FirstName = formModel.FirstName;
+                    mevcut.LastName = formModel.LastName;
+                    mevcut.Email = formModel.Email;
+                    mevcut.Phone = formModel.Phone;
+                    mevcut.DepositBalance = formModel.DepositBalance;
+                    mevcut.ModifiedAt = DateTime.Now;
+                    db.SaveChanges();
+                    BilgiGoster("Müşteri güncellendi.");
+                }
+            }
+
+            FormuTemizle();
+            ListeyiYukle();
+        }
+        catch (Exception ex)
+        {
+            HataGoster(ex);
+        }
+    }
+
+    private void DuzenleSec(CUSTOMER c)
+    {
+        duzenlenenId = c.CustomerID;
+        formModel = new CUSTOMER
+        {
+            FirstName = c.FirstName,
+            LastName = c.LastName,
+            Email = c.Email,
+            Phone = c.Phone,
+            DepositBalance = c.DepositBalance
+        };
+    }
+
+    private void Sil(int id)
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            var silinecek = db.CUSTOMERs.FirstOrDefault(c => c.CustomerID == id);
+            if (silinecek != null)
+            {
+                db.CUSTOMERs.Remove(silinecek);
+                db.SaveChanges();
+                BilgiGoster("Müşteri silindi.");
+                ListeyiYukle();
+            }
+        }
+        catch (Exception ex)
+        {
+            HataGoster(ex);
+        }
+    }
+
+    private void AramayiTemizle()
+    {
+        aramaMetni = "";
+        ListeyiYukle();
+    }
+
+    private void FormuTemizle()
+    {
+        duzenlenenId = null;
+        formModel = new CUSTOMER();
+    }
+
+    private void BilgiGoster(string text)
+    {
+        mesaj = text;
+        hataMi = false;
+    }
+
+    private void HataGoster(Exception ex)
+    {
+        mesaj = ex.InnerException?.InnerException?.Message ?? ex.InnerException?.Message ?? ex.Message;
+        hataMi = true;
+    }
+}

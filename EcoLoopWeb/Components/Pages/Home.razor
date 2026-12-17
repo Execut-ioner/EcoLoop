@@ -1,0 +1,43 @@
+﻿@page "/"
+@using EcoLoopData
+
+<h3>EcoLoop Bağlantı Testi</h3>
+
+@if (hataMesaji != null)
+{
+    <p style="color:red;"><strong>Hata:</strong> @hataMesaji</p>
+}
+else if (customers == null)
+{
+    <p>Yükleniyor...</p>
+}
+else
+{
+    <p><strong>Toplam Müşteri:</strong> @customers.Count</p>
+    <ul>
+        @foreach (var c in customers)
+        {
+            <li>@c.CustomerID - @c.FirstName @c.LastName (@c.Email)</li>
+        }
+    </ul>
+}
+
+@code {
+    private List<CUSTOMER>? customers;
+    private string? hataMesaji;
+
+    protected override void OnInitialized()
+    {
+        try
+        {
+            using (var db = new EcoLoopDBEntities())
+            {
+                customers = db.CUSTOMERs.ToList();
+            }
+        }
+        catch (Exception ex)
+        {
+            hataMesaji = ex.InnerException?.Message ?? ex.Message;
+        }
+    }
+}

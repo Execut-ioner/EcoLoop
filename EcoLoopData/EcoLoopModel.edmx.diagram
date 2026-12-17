@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="3.0" xmlns:edmx="http://schemas.microsoft.com/ado/2009/11/edmx">
+ <!-- EF Designer content (DO NOT EDIT MANUALLY BELOW HERE) -->
+  <edmx:Designer xmlns="http://schemas.microsoft.com/ado/2009/11/edmx">
+    <!-- Diagram content (shape and connector positions) -->
+    <edmx:Diagrams>
+      <Diagram DiagramId="0f76f766acfe4f749d9d522b3cbf0091" Name="Diagram1" ZoomLevel="37">
+        <EntityTypeShape EntityType="EcoLoopDBModel.APP_USER" Width="1.5" PointX="3" PointY="6" IsExpanded="true" />
+        <EntityTypeShape EntityType="EcoLoopDBModel.CLEANING_CYCLE" Width="1.5" PointX="5.25" PointY="9.375" IsExpanded="true" />
+        <EntityTypeShape EntityType="EcoLoopDBModel.CONTAINER" Width="1.5" PointX="3" PointY="10" IsExpanded="true" />
+        <EntityTypeShape EntityType="EcoLoopDBModel.CUP" Width="1.5" PointX="5.25" PointY="13.25" IsExpanded="true" />
+        <EntityTypeShape EntityType="EcoLoopDBModel.CUSTOMER" Width="1.5" PointX="6" PointY="5.5" IsExpanded="true" />
+        <EntityTypeShape EntityType="EcoLoopDBModel.DEPOSIT_TRANSACTION" Width="1.5" PointX="10.5" PointY="9.5" IsExpanded="true" />
+        <EntityTypeShape EntityType="EcoLoopDBModel.FOOD_BOX" Width="1.5" PointX="5.25" PointY="15.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="EcoLoopDBModel.LOAN" Width="1.5" PointX="8.25" PointY="8.875" IsExpanded="true" />
+        <EntityTypeShape EntityType="EcoLoopDBModel.PARTNER_BUSINESS" Width="1.5" PointX="0.75" PointY="8.375" IsExpanded="true" />
+        <EntityTypeShape EntityType="EcoLoopDBModel.sysdiagram" Width="1.5" PointX="0.75" PointY="0.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="EcoLoopDBModel.WASHING_FACILITY" Width="1.5" PointX="3" PointY="14.625" IsExpanded="true" />
+        <EntityTypeShape EntityType="EcoLoopDBModel.BUSINESS_STOCK" Width="1.5" PointX="2.75" PointY="0.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="EcoLoopDBModel.CONTAINER_USE" Width="1.5" PointX="4.75" PointY="0.75" IsExpanded="true" />
+        <EntityTypeShape EntityType="EcoLoopDBModel.OVERDUE_LOANS" Width="1.5" PointX="6.75" PointY="0.75" IsExpanded="true" />
+        <AssociationConnector Association="EcoLoopDBModel.FK__APP_USER__Busine__1332DBDC" ManuallyRouted="false" />
+        <AssociationConnector Association="EcoLoopDBModel.FK__CLEANING___Conta__0B91BA14" ManuallyRouted="false" />
+        <AssociationConnector Association="EcoLoopDBModel.FK__CLEANING___Facil__0C85DE4D" ManuallyRouted="false" />
+        <AssociationConnector Association="EcoLoopDBModel.FK__CONTAINER__Busin__5EBF139D" ManuallyRouted="false" />
+        <AssociationConnector Association="EcoLoopDBModel.FK__CUP__ContainerID__6477ECF3" ManuallyRouted="false" />
+        <AssociationConnector Association="EcoLoopDBModel.FK__FOOD_BOX__Contai__6B24EA82" ManuallyRouted="false" />
+        <AssociationConnector Association="EcoLoopDBModel.FK__LOAN__ContainerI__74AE54BC" ManuallyRouted="false" />
+        <AssociationConnector Association="EcoLoopDBModel.FK__DEPOSIT_T__Custo__01142BA1" ManuallyRouted="false" />
+        <AssociationConnector Association="EcoLoopDBModel.FK__LOAN__CustomerID__73BA3083" ManuallyRouted="false" />
+        <AssociationConnector Association="EcoLoopDBModel.FK__DEPOSIT_T__LoanI__02084FDA" ManuallyRouted="false" />
+        <AssociationConnector Association="EcoLoopDBModel.FK__LOAN__IssueBusin__75A278F5" ManuallyRouted="false" />
+        <AssociationConnector Association="EcoLoopDBModel.FK__LOAN__ReturnBusi__76969D2E" ManuallyRouted="false" />
+      </Diagram>
+    </edmx:Diagrams>
+  </edmx:Designer>
+</edmx:Edmx>
