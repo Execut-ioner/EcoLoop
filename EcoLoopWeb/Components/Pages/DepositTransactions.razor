@@ -17,7 +17,7 @@
     <div class="row g-2">
         <div class="col-md-4">
             <label class="form-label mb-1">Customer</label>
-            <select class="form-select" @bind="formModel.CustomerID" @bind:after="OnCustomerChanged" disabled="@(editingId != null)">
+            <select class="form-select" @bind="formModel.CustomerID" disabled="@(editingId != null)">
                 <option value="0">-- Select Customer --</option>
                 @foreach (var c in customers)
                 {
@@ -27,7 +27,7 @@
         </div>
         <div class="col-md-2">
             <label class="form-label mb-1">Type</label>
-            <select class="form-select" @bind="formModel.Type" @bind:after="OnTypeChanged" disabled="@(editingId != null)">
+            <select class="form-select" @bind="formModel.Type" disabled="@(editingId != null)">
                 @foreach (var t in DbValues.TransactionTypes)
                 {
                     <option value="@t">@t</option>
@@ -38,7 +38,7 @@
             <label class="form-label mb-1">Loan @(formModel.Type == "top-up" ? "(not used for a top-up)" : "(required)")</label>
             <select class="form-select" @bind="formModel.LoanID" disabled="@(formModel.Type == "top-up" || editingId != null)">
                 <option value="">-- None --</option>
-                @foreach (var l in CustomerLoans)
+                @foreach (var l in CustomerLoans())
                 {
                     <option value="@l.LoanID">Loan #@l.LoanID - @l.BorrowDateTime.ToString("dd.MM.yyyy") (@l.Status)</option>
                 }
@@ -50,7 +50,7 @@
         </div>
 
         <div class="col-md-3">
-            <label class="form-label mb-1">Payment Method</label>
+            <label class="form-label mb-1">Payment Method (charge / refund: balance)</label>
             <select class="form-select" @bind="formModel.PaymentMethod">
                 @foreach (var p in DbValues.PaymentMethods)
                 {
@@ -129,15 +129,21 @@
     private string? message;
     private bool isError = false;
 
-    private static DEPOSIT_TRANSACTION NewTransaction() => new()
+    private static DEPOSIT_TRANSACTION NewTransaction()
     {
-        Type = "top-up",
-        PaymentMethod = "card",
-        TransactionDateTime = DateTime.Now
-    };
+        return new DEPOSIT_TRANSACTION
+        {
+            Type = "top-up",
+            PaymentMethod = "card",
+            TransactionDateTime = DateTime.Now
+        };
+    }
 
-    // a charge or refund belongs to a loan of the same customer
-    private IEnumerable<LOAN> CustomerLoans => loans.Where(l => l.CustomerID == formModel.CustomerID);
+    // only the loans of the selected customer
+    private List<LOAN> CustomerLoans()
+    {
+        return loans.Where(l => l.CustomerID == formModel.CustomerID).ToList();
+    }
 
     protected override void OnInitialized()
     {
@@ -186,25 +192,6 @@
         }
     }
 
-    private void OnCustomerChanged()
-    {
-        formModel.LoanID = null;
-    }
-
-    private void OnTypeChanged()
-    {
-        // a top-up is paid by card or cash; charges and refunds move money inside the balance
-        if (formModel.Type == "top-up")
-        {
-            formModel.LoanID = null;
-            if (formModel.PaymentMethod == "balance") formModel.PaymentMethod = "card";
-        }
-        else
-        {
-            formModel.PaymentMethod = "balance";
-        }
-    }
-
     private void Save()
     {
         if (formModel.CustomerID == 0)
@@ -219,18 +206,35 @@
             isError = true;
             return;
         }
-        if (formModel.Type == "top-up") formModel.LoanID = null;
-        if (formModel.Type != "top-up" && formModel.LoanID == null)
+        // CHECK in DEPOSIT_TRANSACTION: a top-up has no loan, the others must have a loan
+        if (formModel.Type == "top-up")
         {
-            message = "A deposit charge or refund must belong to a loan of this customer.";
-            isError = true;
-            return;
+            formModel.LoanID = null;
+            if (formModel.PaymentMethod == "balance")
+            {
+                message = "A top-up is paid by card or cash.";
+                isError = true;
+                return;
+            }
+        }
+        else
+        {
+            if (formModel.LoanID == null)
+            {
+                message = "A deposit charge or refund must belong to a loan of this customer.";
+                isError = true;
+                return;
+            }
+            // a charge or refund only moves money inside the balance
+            formModel.PaymentMethod = "balance";
         }
 
         try
         {
             using var db = new EcoLoopDBEntities();
-            var date = formModel.TransactionDateTime == default ? DateTime.Now : formModel.TransactionDateTime;
+            var date = formModel.TransactionDateTime;
+            if (date == DateTime.MinValue)
+                date = DateTime.Now;
 
             if (editingId == null)
             {

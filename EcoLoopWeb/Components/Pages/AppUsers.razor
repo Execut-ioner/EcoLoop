@@ -31,7 +31,7 @@
         </div>
         <div class="col-md-3">
             <label class="form-label mb-1">Role</label>
-            <select class="form-select" @bind="formModel.Role" @bind:after="OnRoleChanged">
+            <select class="form-select" @bind="formModel.Role">
                 @foreach (var r in DbValues.UserRoles)
                 {
                     <option value="@r">@r</option>
@@ -98,7 +98,7 @@
                 <td>@u.Username</td>
                 <td>@u.FullName</td>
                 <td><span class="status-badge @DbValues.Badge(u.Role)">@u.Role</span></td>
-                <td>@(u.PARTNER_BUSINESS?.Name ?? "-")</td>
+                <td>@(u.PARTNER_BUSINESS != null ? u.PARTNER_BUSINESS.Name : "-")</td>
                 <td>@(u.IsActive ? "yes" : "no")</td>
                 <td>
                     <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(u)">Edit</button>
@@ -112,17 +112,20 @@
 @code {
     private List<APP_USER> users = new();
     private List<PARTNER_BUSINESS> businesses = new();
-    private APP_USER formModel = NewUser();
+    private APP_USER formModel = new APP_USER { Role = "staff", IsActive = true };
     private string password = "";
     private int? editingId = null;
     private string searchText = "";
     private string? message;
     private bool isError = false;
 
-    private static APP_USER NewUser() => new() { Role = "staff", IsActive = true };
-
-    private static string HashPassword(string text) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    // the password is never saved as plain text: we save its SHA-256 hash
+    private static string HashPassword(string password)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(password);
+        byte[] hash = SHA256.HashData(bytes);
+        return Convert.ToHexString(hash);
+    }
 
     protected override void OnInitialized()
     {
@@ -155,11 +158,6 @@
         }
     }
 
-    private void OnRoleChanged()
-    {
-        if (formModel.Role == "admin") formModel.BusinessID = null;
-    }
-
     private void Save()
     {
         if (string.IsNullOrWhiteSpace(formModel.Username) || string.IsNullOrWhiteSpace(formModel.FullName))
@@ -180,7 +178,10 @@
             isError = true;
             return;
         }
-        int? businessId = formModel.Role == "staff" ? formModel.BusinessID : null;
+        // CHECK in APP_USER: an admin has no business, a staff member has one
+        int? businessId = null;
+        if (formModel.Role == "staff")
+            businessId = formModel.BusinessID;
 
         try
         {
@@ -275,7 +276,7 @@
     {
         editingId = null;
         password = "";
-        formModel = NewUser();
+        formModel = new APP_USER { Role = "staff", IsActive = true };
     }
 
     private void ShowInfo(string text)

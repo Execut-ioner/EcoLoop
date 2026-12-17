@@ -1,4 +1,4 @@
-﻿@page "/"
+@page "/"
 @rendermode InteractiveServer
 @using EcoLoopData
 @using System.Data.Entity
@@ -104,14 +104,20 @@ else
                     <div class="eco-chart">
                         @foreach (var m in monthly)
                         {
-                            var total = m.Loans;
-                            var h = maxMonthly > 0 ? total * 100.0 / maxMonthly : 0;
-                            var hr = total > 0 ? m.Returned * 100.0 / total : 0;
+                            // bar height in percent: the biggest month is 100%
+                            int barHeight = 0;
+                            if (maxMonthly > 0)
+                                barHeight = m.Loans * 100 / maxMonthly;
+                            // the dark part of the bar is the returned loans
+                            int returnedHeight = 0;
+                            if (m.Loans > 0)
+                                returnedHeight = m.Returned * 100 / m.Loans;
+
                             <div class="eco-chart-col" title="@m.Label: @m.Loans loans, @m.Returned returned">
-                                <div class="eco-chart-value">@total</div>
+                                <div class="eco-chart-value">@m.Loans</div>
                                 <div class="eco-chart-track">
-                                    <div class="eco-chart-bar" style="height:@(h.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%">
-                                        <div class="eco-chart-bar-returned" style="height:@(hr.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></div>
+                                    <div class="eco-chart-bar" style="height:@(barHeight)%">
+                                        <div class="eco-chart-bar-returned" style="height:@(returnedHeight)%"></div>
                                     </div>
                                 </div>
                                 <div class="eco-chart-label">@m.Label</div>
@@ -135,14 +141,18 @@ else
                     }
                     @foreach (var s in stock)
                     {
-                        var w = maxStock > 0 ? s.AvailableStock * 100.0 / maxStock : 0;
+                        int count = s.AvailableStock ?? 0;
+                        int barWidth = 0;
+                        if (maxStock > 0)
+                            barWidth = count * 100 / maxStock;
+
                         <div class="mb-2">
                             <div class="d-flex justify-content-between small">
                                 <span>@s.BusinessName</span>
-                                <span class="fw-semibold">@s.AvailableStock</span>
+                                <span class="fw-semibold">@count</span>
                             </div>
                             <div class="progress" style="height: 10px;">
-                                <div class="progress-bar eco-progress-bar" style="width:@(w.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></div>
+                                <div class="progress-bar eco-progress-bar" style="width:@(barWidth)%"></div>
                             </div>
                         </div>
                     }
@@ -311,7 +321,7 @@ else
     private List<ContainerStatusSummary> containersByStatus = new();
     private List<MonthSummary> monthly = new();
     private int maxMonthly;
-    private List<StockSummary> stock = new();
+    private List<BUSINESS_STOCK> stock = new();
     private int maxStock;
     private List<LOAN> recentLoans = new();
     private string? errorMessage;
@@ -321,7 +331,7 @@ else
         LoadDashboard();
     }
 
-    // All statistics are aggregate queries that run on the database (C9).
+    // C9: the statistics are aggregate queries that run on the database.
     private void LoadDashboard()
     {
         try
@@ -340,13 +350,18 @@ else
             totalPartnerBusinesses = db.PARTNER_BUSINESS.Count();
             overdueCount = db.OVERDUE_LOANS.Count();
 
+            // return rate = returned / (returned + lost)
             int returned = db.LOANs.Count(l => l.Status == "returned");
             int lost = db.LOANs.Count(l => l.Status == "lost");
-            returnRate = returned + lost > 0 ? returned * 100.0 / (returned + lost) : 0;
-            avgLoanDays = db.LOANs
-                .Where(l => l.Status == "returned" && l.ReturnDateTime != null)
-                .Select(l => (double?)DbFunctions.DiffHours(l.BorrowDateTime, l.ReturnDateTime))
-                .Average() / 24.0 ?? 0;
+            returnRate = 0;
+            if (returned + lost > 0)
+                returnRate = returned * 100.0 / (returned + lost);
+
+            // average loan duration in days, with a plain SQL query
+            var avg = db.Database.SqlQuery<decimal?>(
+                "SELECT AVG(DATEDIFF(HOUR, BorrowDateTime, ReturnDateTime) / 24.0) FROM LOAN WHERE Status = 'returned'")
+                .First();
+            avgLoanDays = (double)(avg ?? 0);
 
             loansByStatus = db.LOANs
                 .GroupBy(l => l.Status)
@@ -369,38 +384,39 @@ else
                 .OrderByDescending(x => x.Count)
                 .ToList();
 
-            // loans per month: GROUP BY year and month on the database, empty months filled with 0
-            var firstMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(-5);
-            var counts = db.LOANs
-                .Where(l => l.BorrowDateTime >= firstMonth)
-                .GroupBy(l => new { l.BorrowDateTime.Year, l.BorrowDateTime.Month })
-                .Select(g => new
-                {
-                    g.Key.Year,
-                    g.Key.Month,
-                    Loans = g.Count(),
-                    Returned = g.Count(l => l.Status == "returned")
-                })
-                .ToList();
+            // loans per month from our MONTHLY_STATS view (one row per month)
+            var stats = db.Database.SqlQuery<MonthRow>(
+                "SELECT LoanYear, LoanMonth, Loans, Returned FROM MONTHLY_STATS").ToList();
 
-            monthly = Enumerable.Range(0, 6).Select(i =>
+            // the last 6 months; a month with no loans is 0
+            monthly = new List<MonthSummary>();
+            maxMonthly = 0;
+            for (int i = 5; i >= 0; i--)
             {
-                var m = firstMonth.AddMonths(i);
-                var row = counts.FirstOrDefault(c => c.Year == m.Year && c.Month == m.Month);
-                return new MonthSummary
+                DateTime month = DateTime.Today.AddMonths(-i);
+                var item = new MonthSummary();
+                item.Label = month.ToString("MM.yyyy");
+                foreach (var row in stats)
                 {
-                    Label = m.ToString("MMM yy", System.Globalization.CultureInfo.InvariantCulture),
-                    Loans = row?.Loans ?? 0,
-                    Returned = row?.Returned ?? 0
-                };
-            }).ToList();
-            maxMonthly = monthly.Max(m => m.Loans);
+                    if (row.LoanYear == month.Year && row.LoanMonth == month.Month)
+                    {
+                        item.Loans = row.Loans;
+                        item.Returned = row.Returned;
+                    }
+                }
+                if (item.Loans > maxMonthly)
+                    maxMonthly = item.Loans;
+                monthly.Add(item);
+            }
 
-            stock = db.BUSINESS_STOCK
-                .OrderByDescending(s => s.AvailableStock)
-                .Select(s => new StockSummary { BusinessName = s.BusinessName, AvailableStock = s.AvailableStock ?? 0 })
-                .ToList();
-            maxStock = stock.Count > 0 ? stock.Max(s => s.AvailableStock) : 0;
+            // stock of each business from the BUSINESS_STOCK view (C7)
+            stock = db.BUSINESS_STOCK.OrderByDescending(s => s.AvailableStock).ToList();
+            maxStock = 0;
+            foreach (var s in stock)
+            {
+                if (s.AvailableStock > maxStock)
+                    maxStock = s.AvailableStock.Value;
+            }
 
             recentLoans = db.LOANs
                 .Include(l => l.CUSTOMER)
@@ -436,9 +452,12 @@ else
         public int Returned { get; set; }
     }
 
-    private class StockSummary
+    // one row of the MONTHLY_STATS view
+    public class MonthRow
     {
-        public string BusinessName { get; set; } = "";
-        public int AvailableStock { get; set; }
+        public int LoanYear { get; set; }
+        public int LoanMonth { get; set; }
+        public int Loans { get; set; }
+        public int Returned { get; set; }
     }
 }

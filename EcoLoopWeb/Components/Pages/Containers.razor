@@ -156,13 +156,17 @@
     private string? message;
     private bool isError = false;
 
-    private static CONTAINER NewContainer() => new()
+    // a new container starts in washing (C1: it must pass a cleaning cycle first)
+    private static CONTAINER NewContainer()
     {
-        ContainerType = "cup",
-        Status = "in washing",
-        Volume = 400,
-        PurchaseDate = DateTime.Today
-    };
+        return new CONTAINER
+        {
+            ContainerType = "cup",
+            Status = "in washing",
+            Volume = 400,
+            PurchaseDate = DateTime.Today
+        };
+    }
 
     protected override void OnInitialized()
     {
@@ -213,11 +217,22 @@
         }
     }
 
+    // details from the CUP or FOOD_BOX table (specialization)
     private static string Details(CONTAINER c)
     {
-        if (c.CUP != null) return c.CUP.HasLid ? "with lid" : "no lid";
+        if (c.CUP != null)
+        {
+            if (c.CUP.HasLid)
+                return "with lid";
+            return "no lid";
+        }
         if (c.FOOD_BOX != null)
-            return $"{c.FOOD_BOX.CompartmentCount} compartment(s)" + (c.FOOD_BOX.IsMicrowaveSafe ? ", microwave safe" : "");
+        {
+            string text = c.FOOD_BOX.CompartmentCount + " compartment(s)";
+            if (c.FOOD_BOX.IsMicrowaveSafe)
+                text += ", microwave safe";
+            return text;
+        }
         return "-";
     }
 
@@ -252,7 +267,10 @@
         {
             using var db = new EcoLoopDBEntities();
             var now = DateTime.Now;
-            int? businessId = formModel.Status == "at business" ? formModel.BusinessID : null;
+            // only a container "at business" has a business (CHECK in CONTAINER)
+            int? businessId = null;
+            if (formModel.Status == "at business")
+                businessId = formModel.BusinessID;
 
             if (editingId == null)
             {
@@ -261,13 +279,14 @@
                     ContainerType = formModel.ContainerType,
                     Material = formModel.Material.Trim(),
                     Volume = formModel.Volume,
-                    PurchaseDate = formModel.PurchaseDate == default ? DateTime.Today : formModel.PurchaseDate,
+                    PurchaseDate = formModel.PurchaseDate,
                     Status = formModel.Status,
                     BusinessID = businessId,
                     ModifiedAt = now
                 };
 
                 // the CUP or FOOD_BOX row is saved together with the container
+                // (CUP_TYPE / FOOD_BOX_TYPE triggers check that the type matches)
                 if (container.ContainerType == "cup")
                     container.CUP = new CUP { HasLid = hasLid, ModifiedAt = now };
                 else
@@ -333,12 +352,22 @@
             Status = c.Status,
             BusinessID = c.BusinessID
         };
-        hasLid = c.CUP?.HasLid ?? true;
-        compartmentCount = c.FOOD_BOX?.CompartmentCount ?? 1;
-        isMicrowaveSafe = c.FOOD_BOX?.IsMicrowaveSafe ?? false;
+        hasLid = true;
+        compartmentCount = 1;
+        isMicrowaveSafe = false;
+        if (c.CUP != null)
+        {
+            hasLid = c.CUP.HasLid;
+        }
+        if (c.FOOD_BOX != null)
+        {
+            compartmentCount = c.FOOD_BOX.CompartmentCount;
+            isMicrowaveSafe = c.FOOD_BOX.IsMicrowaveSafe;
+        }
     }
 
-    // C8: the container's loans, cleaning cycles and CUP / FOOD_BOX row are deleted by ON DELETE CASCADE.
+    // C8: the loans, cleaning cycles and CUP / FOOD_BOX row of the container
+    // are deleted by ON DELETE CASCADE.
     private async Task Delete(CONTAINER c)
     {
         bool ok = await JS.InvokeAsync<bool>("confirm",

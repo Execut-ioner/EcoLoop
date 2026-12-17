@@ -59,7 +59,6 @@
             <th>Address</th>
             <th>Daily Capacity</th>
             <th>Certificate No</th>
-            <th>Cleaning Cycles</th>
             <th>Actions</th>
         </tr>
     </thead>
@@ -72,7 +71,6 @@
                 <td>@f.Address</td>
                 <td>@f.DailyCapacity</td>
                 <td>@f.HygieneCertificateNo</td>
-                <td>@(cycleCounts.TryGetValue(f.FacilityID, out var n) ? n : 0)</td>
                 <td>
                     <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(f)">Edit</button>
                     <button class="btn btn-sm btn-danger" @onclick="() => Delete(f)">Delete</button>
@@ -84,14 +82,11 @@
 
 @code {
     private List<WASHING_FACILITY> facilities = new();
-    private Dictionary<int, int> cycleCounts = new();
-    private WASHING_FACILITY formModel = NewFacility();
+    private WASHING_FACILITY formModel = new WASHING_FACILITY { DailyCapacity = 500 };
     private int? editingId = null;
     private string searchText = "";
     private string? message;
     private bool isError = false;
-
-    private static WASHING_FACILITY NewFacility() => new() { DailyCapacity = 500 };
 
     protected override void OnInitialized()
     {
@@ -115,11 +110,6 @@
             }
 
             facilities = query.OrderByDescending(f => f.FacilityID).ToList();
-            cycleCounts = db.CLEANING_CYCLE
-                .GroupBy(c => c.FacilityID)
-                .Select(g => new { g.Key, Count = g.Count() })
-                .ToList()
-                .ToDictionary(x => x.Key, x => x.Count);
         }
         catch (Exception ex)
         {
@@ -228,7 +218,7 @@
     private void ClearForm()
     {
         editingId = null;
-        formModel = NewFacility();
+        formModel = new WASHING_FACILITY { DailyCapacity = 500 };
     }
 
     private void ShowInfo(string text)

@@ -25,11 +25,7 @@
                 }
             </select>
         </div>
-        <div class="col-md-2">
-            <label class="form-label mb-1">Cycle No</label>
-            <input class="form-control" value="@(editingId != null ? formModel.CycleNumber.ToString() : (formModel.ContainerID == 0 ? "-" : NextCycleNumber(formModel.ContainerID).ToString()))" disabled />
-        </div>
-        <div class="col-md-3">
+        <div class="col-md-5">
             <label class="form-label mb-1">Washing Facility</label>
             <select class="form-select" @bind="formModel.FacilityID">
                 <option value="0">-- Select Facility --</option>
@@ -112,13 +108,13 @@
         {
             <tr>
                 <td>@c.CycleID</td>
-                <td>#@c.ContainerID - @c.CONTAINER?.ContainerType</td>
+                <td>#@c.ContainerID - @c.CONTAINER.ContainerType</td>
                 <td>@c.CycleNumber</td>
-                <td>@(c.WASHING_FACILITY?.Name ?? $"ID: {c.FacilityID}")</td>
+                <td>@c.WASHING_FACILITY.Name</td>
                 <td>@c.CycleDate.ToString("dd.MM.yyyy")</td>
                 <td>@c.Temperature °C</td>
                 <td><span class="status-badge @DbValues.Badge(c.Result)">@c.Result</span></td>
-                <td><span class="status-badge @DbValues.Badge(c.CONTAINER?.Status)">@c.CONTAINER?.Status</span></td>
+                <td><span class="status-badge @DbValues.Badge(c.CONTAINER.Status)">@c.CONTAINER.Status</span></td>
                 <td>
                     <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(c)">Edit</button>
                     <button class="btn btn-sm btn-danger" @onclick="() => Delete(c)">Delete</button>
@@ -133,7 +129,6 @@
     private List<CONTAINER> containers = new();
     private List<WASHING_FACILITY> facilities = new();
     private List<PARTNER_BUSINESS> businesses = new();
-    private Dictionary<int, int> lastCycleNumbers = new();
     private CLEANING_CYCLE formModel = NewCycle();
     private int targetBusinessId;
     private int? editingId = null;
@@ -141,10 +136,10 @@
     private string? message;
     private bool isError = false;
 
-    private static CLEANING_CYCLE NewCycle() => new() { CycleDate = DateTime.Today, Temperature = 85, Result = "passed" };
-
-    private int NextCycleNumber(int containerId) =>
-        (lastCycleNumbers.TryGetValue(containerId, out var n) ? n : 0) + 1;
+    private static CLEANING_CYCLE NewCycle()
+    {
+        return new CLEANING_CYCLE { CycleDate = DateTime.Today, Temperature = 85, Result = "passed" };
+    }
 
     protected override void OnInitialized()
     {
@@ -164,11 +159,6 @@
                 .ToList();
             facilities = db.WASHING_FACILITY.OrderBy(f => f.Name).ToList();
             businesses = db.PARTNER_BUSINESS.OrderBy(b => b.Name).ToList();
-            lastCycleNumbers = db.CLEANING_CYCLE
-                .GroupBy(c => c.ContainerID)
-                .Select(g => new { g.Key, Max = g.Max(x => x.CycleNumber) })
-                .ToList()
-                .ToDictionary(x => x.Key, x => x.Max);
         }
         catch (Exception ex)
         {
@@ -223,17 +213,21 @@
         {
             using var db = new EcoLoopDBEntities();
             var now = DateTime.Now;
-            var date = formModel.CycleDate == default ? DateTime.Today : formModel.CycleDate;
+            var date = formModel.CycleDate;
 
             if (editingId == null)
             {
                 using var transaction = db.Database.BeginTransaction();
 
-                // CycleNumber goes 1, 2, 3 ... for every container (UNIQUE(ContainerID, CycleNumber))
-                int last = db.CLEANING_CYCLE
-                    .Where(c => c.ContainerID == formModel.ContainerID)
-                    .Select(c => (int?)c.CycleNumber)
-                    .Max() ?? 0;
+                // CycleNumber is 1, 2, 3 ... for each container
+                // (UNIQUE (ContainerID, CycleNumber) in CLEANING_CYCLE)
+                var oldCycles = db.CLEANING_CYCLE.Where(c => c.ContainerID == formModel.ContainerID).ToList();
+                int last = 0;
+                foreach (var c in oldCycles)
+                {
+                    if (c.CycleNumber > last)
+                        last = c.CycleNumber;
+                }
 
                 db.CLEANING_CYCLE.Add(new CLEANING_CYCLE
                 {
@@ -247,7 +241,8 @@
                 });
                 db.SaveChanges();
 
-                // C6: after a passed cycle the operator puts the container at a business
+                // C6: after a passed cycle the container can go to a business
+                // (STOCK_RULE trigger checks that the last cycle passed)
                 string extra = "";
                 if (formModel.Result == "passed" && targetBusinessId != 0)
                 {

@@ -1,44 +1,57 @@
 namespace EcoLoopWeb.Components;
 
-// Allowed values of the columns that have a CHECK constraint in EcoLoop_Database.sql.
-// The forms use these lists, so a user can only pick a value the database accepts.
+// Values allowed by the CHECK constraints in EcoLoop_Database.sql.
+// The dropdowns in the forms use these lists.
 public static class DbValues
 {
-    public static readonly string[] ContainerTypes = { "cup", "food box" };
-    public static readonly string[] ContainerStatuses = { "at business", "with customer", "in washing", "lost", "retired" };
-    public static readonly string[] BusinessTypes = { "cafe", "restaurant", "canteen" };
-    public static readonly string[] LoanStatuses = { "open", "returned", "overdue", "lost" };
-    public static readonly string[] ReturnConditions = { "clean", "dirty", "damaged" };
-    public static readonly string[] TransactionTypes = { "top-up", "deposit charge", "refund" };
-    public static readonly string[] PaymentMethods = { "card", "cash", "balance" };
-    public static readonly string[] CycleResults = { "passed", "failed" };
-    public static readonly string[] UserRoles = { "admin", "staff" };
+    public static string[] ContainerTypes = { "cup", "food box" };
+    public static string[] ContainerStatuses = { "at business", "with customer", "in washing", "lost", "retired" };
+    public static string[] BusinessTypes = { "cafe", "restaurant", "canteen" };
+    public static string[] LoanStatuses = { "open", "returned", "overdue", "lost" };
+    public static string[] ReturnConditions = { "clean", "dirty", "damaged" };
+    public static string[] TransactionTypes = { "top-up", "deposit charge", "refund" };
+    public static string[] PaymentMethods = { "card", "cash", "balance" };
+    public static string[] CycleResults = { "passed", "failed" };
+    public static string[] UserRoles = { "admin", "staff" };
 
-    // C2: the deposit depends on the container kind.
-    public static decimal DepositFor(string? containerType) => containerType == "food box" ? 100m : 50m;
-
-    // C4: full refund if returned by the due date (14 days) in clean or dirty condition,
-    // otherwise (late or damaged) half of the deposit.
-    public static decimal RefundFor(decimal deposit, DateTime borrowed, DateTime returned, string? condition)
+    // C2: 50 TL for a cup, 100 TL for a food box
+    public static decimal DepositFor(string containerType)
     {
-        bool late = returned > borrowed.AddDays(14);
-        return (late || condition == "damaged") ? Math.Round(deposit / 2, 2) : deposit;
+        if (containerType == "food box")
+            return 100;
+        return 50;
     }
 
-    // Colour of the small status labels in the tables.
-    public static string Badge(string? value) => (value ?? "").Trim().ToLowerInvariant() switch
+    // C4: full refund if returned in 14 days as clean or dirty,
+    // half refund if late or damaged
+    public static decimal RefundFor(decimal deposit, DateTime borrowDate, DateTime returnDate, string condition)
     {
-        "open" or "with customer" or "deposit charge" or "admin" => "status-active",
-        "returned" or "at business" or "passed" or "top-up" or "clean" => "status-success",
-        "in washing" or "refund" or "dirty" => "status-warning",
-        "overdue" or "lost" or "damaged" or "failed" => "status-danger",
-        _ => "status-neutral"
-    };
+        bool late = returnDate > borrowDate.AddDays(14);
+        if (late || condition == "damaged")
+            return deposit / 2;
+        return deposit;
+    }
 
-    // The real reason of a database error (for example a trigger's THROW message).
+    // CSS class for the colored status labels in the tables
+    public static string Badge(string value)
+    {
+        if (value == "returned" || value == "at business" || value == "passed" || value == "top-up" || value == "clean")
+            return "status-success";
+        if (value == "open" || value == "with customer" || value == "deposit charge" || value == "admin")
+            return "status-active";
+        if (value == "in washing" || value == "refund" || value == "dirty")
+            return "status-warning";
+        if (value == "overdue" || value == "lost" || value == "damaged" || value == "failed")
+            return "status-danger";
+        return "status-neutral";
+    }
+
+    // The real database error is the innermost exception
+    // (for example the message of a THROW in a trigger)
     public static string ErrorText(Exception ex)
     {
-        while (ex.InnerException != null) ex = ex.InnerException;
+        while (ex.InnerException != null)
+            ex = ex.InnerException;
         return ex.Message;
     }
 }

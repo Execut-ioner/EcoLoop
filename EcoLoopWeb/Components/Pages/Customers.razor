@@ -179,9 +179,9 @@
         };
     }
 
-    // C8: a customer with loans and deposit transactions can be deleted.
-    // DEPOSIT_TRANSACTION.CustomerID has no cascade (two cascade paths are not allowed),
-    // so the transactions are deleted first; the loans are deleted by ON DELETE CASCADE.
+    // C8: delete a customer who has loans and deposit transactions.
+    // The loans are deleted by ON DELETE CASCADE.
+    // DEPOSIT_TRANSACTION.CustomerID has no cascade, so we delete them ourselves.
     private async Task Delete(CUSTOMER c)
     {
         bool ok = await JS.InvokeAsync<bool>("confirm",
@@ -193,31 +193,30 @@
             using var db = new EcoLoopDBEntities();
             using var transaction = db.Database.BeginTransaction();
 
-            // containers that this customer still has go back to washing
-            var openContainerIds = db.LOANs
+            // 1. containers that the customer still has go back to washing
+            var openLoans = db.LOANs
                 .Where(l => l.CustomerID == c.CustomerID && (l.Status == "open" || l.Status == "overdue"))
-                .Select(l => l.ContainerID)
                 .ToList();
-            var openContainers = db.CONTAINERs
-                .Where(x => openContainerIds.Contains(x.ContainerID) && x.Status == "with customer")
-                .ToList();
-            foreach (var container in openContainers)
+            foreach (var loan in openLoans)
             {
+                var container = db.CONTAINERs.Find(loan.ContainerID);
                 container.Status = "in washing";
                 container.BusinessID = null;
                 container.ModifiedAt = DateTime.Now;
             }
 
+            // 2. delete the customer's deposit transactions
             var customerTransactions = db.DEPOSIT_TRANSACTION.Where(t => t.CustomerID == c.CustomerID).ToList();
-            db.DEPOSIT_TRANSACTION.RemoveRange(customerTransactions);
+            foreach (var t in customerTransactions)
+            {
+                db.DEPOSIT_TRANSACTION.Remove(t);
+            }
             db.SaveChanges();
 
-            var item = db.CUSTOMERs.Find(c.CustomerID);
-            if (item != null)
-            {
-                db.CUSTOMERs.Remove(item);
-                db.SaveChanges();
-            }
+            // 3. delete the customer (the loans are deleted by CASCADE)
+            var customer = db.CUSTOMERs.Find(c.CustomerID);
+            db.CUSTOMERs.Remove(customer);
+            db.SaveChanges();
 
             transaction.Commit();
             ShowInfo("Customer and related records deleted successfully.");

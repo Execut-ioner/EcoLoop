@@ -89,7 +89,7 @@
                 <td>@b.Address</td>
                 <td>@b.ContactPhone</td>
                 <td>@b.JoinDate.ToString("dd.MM.yyyy")</td>
-                <td>@(stock.TryGetValue(b.BusinessID, out var s) ? s : 0)</td>
+                <td>@StockOf(b.BusinessID)</td>
                 <td>
                     <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(b)">Edit</button>
                     <button class="btn btn-sm btn-danger" @onclick="() => Delete(b)">Delete</button>
@@ -101,14 +101,12 @@
 
 @code {
     private List<PARTNER_BUSINESS> businesses = new();
-    private Dictionary<int, int> stock = new();
-    private PARTNER_BUSINESS formModel = NewBusiness();
+    private List<BUSINESS_STOCK> stock = new();
+    private PARTNER_BUSINESS formModel = new PARTNER_BUSINESS { Type = "cafe", JoinDate = DateTime.Today };
     private int? editingId = null;
     private string searchText = "";
     private string? message;
     private bool isError = false;
-
-    private static PARTNER_BUSINESS NewBusiness() => new() { Type = "cafe", JoinDate = DateTime.Today };
 
     protected override void OnInitialized()
     {
@@ -135,14 +133,23 @@
 
             businesses = query.OrderByDescending(b => b.BusinessID).ToList();
 
-            // AvailableStock comes from the BUSINESS_STOCK view (derived attribute, C7)
-            stock = db.BUSINESS_STOCK.ToList()
-                .ToDictionary(s => s.BusinessID, s => s.AvailableStock ?? 0);
+            // AvailableStock comes from the BUSINESS_STOCK view (C7)
+            stock = db.BUSINESS_STOCK.ToList();
         }
         catch (Exception ex)
         {
             ShowError(ex);
         }
+    }
+
+    private int StockOf(int businessId)
+    {
+        foreach (var s in stock)
+        {
+            if (s.BusinessID == businessId)
+                return s.AvailableStock ?? 0;
+        }
+        return 0;
     }
 
     private void Save()
@@ -160,7 +167,7 @@
         try
         {
             using var db = new EcoLoopDBEntities();
-            var joinDate = formModel.JoinDate == default ? DateTime.Today : formModel.JoinDate;
+            var joinDate = formModel.JoinDate;
 
             if (editingId == null)
             {
@@ -214,10 +221,10 @@
         };
     }
 
-    // C8: a business with loans and containers can be deleted.
-    // LOAN references PARTNER_BUSINESS twice, so SQL Server does not allow cascade there.
-    // In one transaction: containers leave the business, its loans are deleted, then the business.
-    // Its staff accounts (APP_USER) are deleted by ON DELETE CASCADE.
+    // C8: delete a business that has loans and containers.
+    // LOAN has two foreign keys to PARTNER_BUSINESS, so SQL Server does not allow
+    // CASCADE there. We do it ourselves in one transaction.
+    // The staff users (APP_USER) of the business are deleted by CASCADE.
     private async Task Delete(PARTNER_BUSINESS b)
     {
         bool ok = await JS.InvokeAsync<bool>("confirm",
@@ -229,35 +236,37 @@
             using var db = new EcoLoopDBEntities();
             using var transaction = db.Database.BeginTransaction();
 
-            var loans = db.LOANs
-                .Where(l => l.IssueBusinessID == b.BusinessID || l.ReturnBusinessID == b.BusinessID)
-                .ToList();
-            var openContainerIds = loans
-                .Where(l => l.Status == "open" || l.Status == "overdue")
-                .Select(l => l.ContainerID)
-                .ToList();
-
-            var containers = db.CONTAINERs
-                .Where(x => x.BusinessID == b.BusinessID ||
-                            (openContainerIds.Contains(x.ContainerID) && x.Status == "with customer"))
-                .ToList();
+            // 1. containers waiting at this business go to washing
+            var containers = db.CONTAINERs.Where(x => x.BusinessID == b.BusinessID).ToList();
             foreach (var container in containers)
             {
                 container.Status = "in washing";
                 container.BusinessID = null;
                 container.ModifiedAt = DateTime.Now;
             }
-            db.SaveChanges();
 
-            db.LOANs.RemoveRange(loans);
-            db.SaveChanges();
-
-            var item = db.PARTNER_BUSINESS.Find(b.BusinessID);
-            if (item != null)
+            // 2. delete the loans of this business (issued or returned here)
+            var loans = db.LOANs
+                .Where(l => l.IssueBusinessID == b.BusinessID || l.ReturnBusinessID == b.BusinessID)
+                .ToList();
+            foreach (var loan in loans)
             {
-                db.PARTNER_BUSINESS.Remove(item);
-                db.SaveChanges();
+                // a container that is still with the customer also goes to washing
+                if (loan.Status == "open" || loan.Status == "overdue")
+                {
+                    var container = db.CONTAINERs.Find(loan.ContainerID);
+                    container.Status = "in washing";
+                    container.BusinessID = null;
+                    container.ModifiedAt = DateTime.Now;
+                }
+                db.LOANs.Remove(loan);
             }
+            db.SaveChanges();
+
+            // 3. delete the business
+            var business = db.PARTNER_BUSINESS.Find(b.BusinessID);
+            db.PARTNER_BUSINESS.Remove(business);
+            db.SaveChanges();
 
             transaction.Commit();
             ShowInfo("Partner business and related records deleted successfully.");
@@ -278,7 +287,7 @@
     private void ClearForm()
     {
         editingId = null;
-        formModel = NewBusiness();
+        formModel = new PARTNER_BUSINESS { Type = "cafe", JoinDate = DateTime.Today };
     }
 
     private void ShowInfo(string text)

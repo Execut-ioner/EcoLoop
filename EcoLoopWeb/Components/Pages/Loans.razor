@@ -1,4 +1,4 @@
-﻿@page "/loans"
+@page "/loans"
 @rendermode InteractiveServer
 @using EcoLoopData
 @using System.Data.Entity
@@ -29,21 +29,21 @@
             </div>
             <div class="col-md-4">
                 <label class="form-label mb-1">Container (only containers waiting at a business)</label>
-                <select class="form-select" @bind="newContainerId" @bind:after="OnContainerChanged">
+                <select class="form-select" @bind="newContainerId">
                     <option value="0">-- Select Container --</option>
                     @foreach (var c in availableContainers)
                     {
-                        <option value="@c.ContainerID">#@c.ContainerID - @c.ContainerType, @c.Volume ml (@c.PARTNER_BUSINESS?.Name)</option>
+                        <option value="@c.ContainerID">#@c.ContainerID - @c.ContainerType, @c.Volume ml (@c.PARTNER_BUSINESS.Name)</option>
                     }
                 </select>
             </div>
             <div class="col-md-2">
                 <label class="form-label mb-1">Issue Business</label>
-                <input class="form-control" value="@(selectedContainer?.PARTNER_BUSINESS?.Name ?? "-")" disabled />
+                <input class="form-control" value="@SelectedBusinessName()" disabled />
             </div>
             <div class="col-md-2">
                 <label class="form-label mb-1">Deposit (TL)</label>
-                <input class="form-control" value="@(selectedContainer != null ? DbValues.DepositFor(selectedContainer.ContainerType).ToString("N2") : "-")" disabled />
+                <input class="form-control" value="@SelectedDeposit()" disabled />
             </div>
             <div class="col-md-8 small text-muted align-self-center">
                 The deposit (50 TL for a cup, 100 TL for a food box) is taken from the customer's balance. Due date: 14 days after borrowing.
@@ -60,7 +60,7 @@ else
     <div class="card p-3 mb-4">
         <h5>Return Loan #@returning.LoanID</h5>
         <p class="small text-muted mb-2">
-            @returning.CUSTOMER?.FirstName @returning.CUSTOMER?.LastName · container #@returning.ContainerID (@returning.CONTAINER?.ContainerType) ·
+            @returning.CUSTOMER.FirstName @returning.CUSTOMER.LastName · container #@returning.ContainerID (@returning.CONTAINER.ContainerType) ·
             borrowed @returning.BorrowDateTime.ToString("dd.MM.yyyy HH:mm") · due @returning.BorrowDateTime.AddDays(14).ToString("dd.MM.yyyy") ·
             deposit @returning.DepositAmount.ToString("N2") TL
         </p>
@@ -89,7 +89,7 @@ else
             </div>
             <div class="col-md-3">
                 <label class="form-label mb-1">Refund (TL)</label>
-                <input class="form-control" value="@RefundPreview.ToString("N2")" disabled />
+                <input class="form-control" value="@RefundPreview().ToString("N2")" disabled />
             </div>
             <div class="col-md-8 small text-muted align-self-center">
                 Full deposit back if returned by the due date as clean or dirty; half if late or damaged (C4). The container goes to washing.
@@ -167,7 +167,6 @@ else
     // new loan form
     private int newCustomerId;
     private int newContainerId;
-    private CONTAINER? selectedContainer;
 
     // return form
     private LOAN? returning;
@@ -179,8 +178,36 @@ else
     private string? message;
     private bool isError = false;
 
-    private decimal RefundPreview => returning == null ? 0 :
-        DbValues.RefundFor(returning.DepositAmount, returning.BorrowDateTime, returnDate, returnCondition);
+    // the container chosen in the dropdown (null if nothing is chosen)
+    private CONTAINER? SelectedContainer()
+    {
+        foreach (var c in availableContainers)
+        {
+            if (c.ContainerID == newContainerId)
+                return c;
+        }
+        return null;
+    }
+
+    private string SelectedBusinessName()
+    {
+        var container = SelectedContainer();
+        if (container == null) return "-";
+        return container.PARTNER_BUSINESS.Name;
+    }
+
+    private string SelectedDeposit()
+    {
+        var container = SelectedContainer();
+        if (container == null) return "-";
+        return DbValues.DepositFor(container.ContainerType).ToString("N2");
+    }
+
+    private decimal RefundPreview()
+    {
+        if (returning == null) return 0;
+        return DbValues.RefundFor(returning.DepositAmount, returning.BorrowDateTime, returnDate, returnCondition);
+    }
 
     protected override void OnInitialized()
     {
@@ -200,8 +227,6 @@ else
                 .Where(c => c.Status == "at business")
                 .OrderBy(c => c.ContainerID)
                 .ToList();
-            selectedContainer = availableContainers.FirstOrDefault(c => c.ContainerID == newContainerId);
-            if (selectedContainer == null) newContainerId = 0;
         }
         catch (Exception ex)
         {
@@ -241,16 +266,12 @@ else
         }
     }
 
-    private void OnContainerChanged()
-    {
-        selectedContainer = availableContainers.FirstOrDefault(c => c.ContainerID == newContainerId);
-    }
-
-    // Borrowing (F5, C1-C3, C10): the loan and the deposit charge are saved in one transaction.
-    // The BORROW_RULES trigger checks C1 and C3 and moves the container to the customer;
-    // the UPDATE_BALANCE trigger takes the deposit from the balance and stops a negative balance (C2).
+    // Borrowing (F5). C10: the loan and the deposit charge are saved in ONE transaction.
+    // BORROW_RULES trigger: checks C1 and C3, then the container goes to the customer.
+    // UPDATE_BALANCE trigger: takes the deposit from the balance, no negative balance (C2).
     private void Lend()
     {
+        var selectedContainer = SelectedContainer();
         if (newCustomerId == 0 || selectedContainer == null)
         {
             message = "Please select a customer and a container.";
@@ -259,6 +280,7 @@ else
         }
 
         var customer = customers.First(c => c.CustomerID == newCustomerId);
+        // C2: the customer needs enough balance for the deposit
         var deposit = DbValues.DepositFor(selectedContainer.ContainerType);
         if (customer.DepositBalance < deposit)
         {
@@ -277,7 +299,7 @@ else
             {
                 CustomerID = newCustomerId,
                 ContainerID = selectedContainer.ContainerID,
-                IssueBusinessID = selectedContainer.BusinessID ?? 0,
+                IssueBusinessID = selectedContainer.BusinessID.Value,
                 BorrowDateTime = now,
                 DepositAmount = deposit,
                 Status = "open",
@@ -302,7 +324,6 @@ else
             ShowInfo($"Loan #{loan.LoanID} created. {deposit:N2} TL deposit taken from the balance.");
             newCustomerId = 0;
             newContainerId = 0;
-            selectedContainer = null;
             LoadDropdowns();
             LoadList();
         }
@@ -326,8 +347,8 @@ else
         returning = null;
     }
 
-    // Return (F6, C4, C10): loan update and refund in one transaction.
-    // The RETURN_CONTAINER trigger sends the container to washing.
+    // Return (F6). C10: the loan update and the refund are saved in ONE transaction.
+    // C4: full or half refund. RETURN_CONTAINER trigger: the container goes to washing.
     private void SaveReturn()
     {
         if (returning == null) return;
@@ -385,7 +406,8 @@ else
         }
     }
 
-    // C5: the deposit is kept, the RETURN_CONTAINER trigger marks the container as lost.
+    // C5: the deposit is not refunded.
+    // RETURN_CONTAINER trigger: the container becomes "lost".
     private async Task MarkLost(LOAN l)
     {
         bool ok = await JS.InvokeAsync<bool>("confirm",
@@ -411,8 +433,8 @@ else
         }
     }
 
-    // C4/C5: open loans past the due date become overdue,
-    // loans more than 30 days past the due date become lost.
+    // C4/C5: an open loan after its due date (14 days) becomes "overdue",
+    // a loan 30 days after its due date (14 + 30 = 44 days) becomes "lost".
     private void CheckOverdue()
     {
         try
@@ -426,7 +448,8 @@ else
                 .Where(l => (l.Status == "open" || l.Status == "overdue") && l.BorrowDateTime < dueLimit)
                 .ToList();
 
-            int overdue = 0, lost = 0;
+            int overdue = 0;
+            int lost = 0;
             foreach (var loan in late)
             {
                 if (loan.BorrowDateTime < lostLimit)
@@ -456,8 +479,8 @@ else
         }
     }
 
-    // C8: the loan's deposit transactions are deleted by ON DELETE CASCADE.
-    // If the container was still with the customer, it goes back to washing.
+    // C8: the deposit transactions of the loan are deleted by ON DELETE CASCADE.
+    // If the container is still with the customer, it goes back to washing.
     private async Task Delete(LOAN l)
     {
         bool ok = await JS.InvokeAsync<bool>("confirm",
@@ -489,7 +512,8 @@ else
 
             transaction.Commit();
             ShowInfo("Loan and its deposit transactions deleted successfully.");
-            if (returning?.LoanID == l.LoanID) returning = null;
+            if (returning != null && returning.LoanID == l.LoanID)
+                returning = null;
             LoadDropdowns();
             LoadList();
         }

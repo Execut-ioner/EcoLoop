@@ -1,311 +1,322 @@
 -- EcoLoop sample data (CMPE 232 Term Project, group Loopsters)
--- Run AFTER EcoLoop_Database.sql, on an empty EcoLoopDB.
--- Every row goes through the same constraints and triggers as the application:
--- containers are cleaned before they are lent (C1/C6), deposits are charged
--- and refunded with DEPOSIT_TRANSACTION rows (C2/C4), loans follow C3/C5.
--- Dates are relative to the day the script is run, so the dashboard always
--- shows the last 6 months.
+-- Run this file AFTER EcoLoop_Database.sql, on an EMPTY EcoLoopDB
+-- (the IDs below start from 1).
+-- The data covers July - December 2026. The order of the statements
+-- follows our triggers:
+--   1. businesses, washing facilities, customers
+--   2. containers + CUP / FOOD_BOX rows (CUP_TYPE, FOOD_BOX_TYPE)
+--   3. cleaning cycles, then containers go to the businesses (STOCK_RULE)
+--   4. finished loans, then loans that are still open (BORROW_RULES)
+--   5. lost and overdue loans (RETURN_CONTAINER)
+--   6. deposit transactions (UPDATE_BALANCE calculates the balances)
+--   7. application users
 
 USE EcoLoopDB;
 GO
 
-SET NOCOUNT ON;
-SET XACT_ABORT ON;
+-- 1. PARTNER BUSINESSES (BusinessID 1-4)
+INSERT INTO PARTNER_BUSINESS (Name, Type, Address, District, ContactPhone, JoinDate) VALUES
+(N'Green Bean Cafe', 'cafe', N'Tunalı Hilmi Cad. No:42', N'Çankaya', '03125550101', '2026-05-04'),
+(N'Anadolu Lokantası', 'restaurant', N'Atatürk Bulvarı No:88', N'Kızılay', '03125550102', '2026-05-11'),
+(N'Campus Canteen', 'canteen', N'Ziya Gökalp Cad. No:30', N'Kolej', '03125550103', '2026-05-18'),
+(N'Bahçeli Coffee Corner', 'cafe', N'7. Cadde No:21', N'Bahçelievler', '03125550104', '2026-06-01');
 
-IF EXISTS (SELECT * FROM CUSTOMER) OR EXISTS (SELECT * FROM CONTAINER)
-   OR EXISTS (SELECT * FROM PARTNER_BUSINESS)
-BEGIN
-    PRINT 'EcoLoopDB already has data, so the sample data was not added.';
-    RETURN;
-END;
+-- WASHING FACILITIES (FacilityID 1-2)
+INSERT INTO WASHING_FACILITY (Name, Address, DailyCapacity, HygieneCertificateNo) VALUES
+(N'EcoWash Ostim', N'Ostim OSB 1234. Sok. No:5, Yenimahalle', 800, 'HYG-2026-0141'),
+(N'CleanCycle Etimesgut', N'Etimesgut Sanayi Sitesi No:17', 500, 'HYG-2026-0287');
 
-BEGIN TRY
-    BEGIN TRANSACTION;
+-- CUSTOMERS (CustomerID 1-12)
+INSERT INTO CUSTOMER (FirstName, LastName, Email, Phone, RegistrationDate) VALUES
+(N'Ayşe', N'Yılmaz', 'ayse.yilmaz@example.com', '05551110001', '2026-05-20'),
+(N'Mehmet', N'Demir', 'mehmet.demir@example.com', '05551110002', '2026-05-22'),
+(N'Zeynep', N'Kaya', 'zeynep.kaya@example.com', '05551110003', '2026-05-24'),
+(N'Can', N'Öztürk', 'can.ozturk@example.com', '05551110004', '2026-05-26'),
+(N'Elif', N'Çelik', 'elif.celik@example.com', '05551110005', '2026-05-28'),
+(N'Emre', N'Arslan', 'emre.arslan@example.com', '05551110006', '2026-05-30'),
+(N'Selin', N'Doğan', 'selin.dogan@example.com', '05551110007', '2026-06-01'),
+(N'Burak', N'Şahin', 'burak.sahin@example.com', '05551110008', '2026-06-03'),
+(N'Deniz', N'Aydın', 'deniz.aydin@example.com', '05551110009', '2026-06-05'),
+(N'Ece', N'Koç', 'ece.koc@example.com', '05551110010', '2026-06-07'),
+(N'Kerem', N'Polat', 'kerem.polat@example.com', '05551110011', '2026-06-09'),
+(N'İrem', N'Güneş', 'irem.gunes@example.com', '05551110012', '2026-06-11');
+GO
 
-    DECLARE @B TABLE (N INT PRIMARY KEY, ID INT);   -- partner businesses
-    DECLARE @F TABLE (N INT PRIMARY KEY, ID INT);   -- washing facilities
-    DECLARE @C TABLE (N INT PRIMARY KEY, ID INT);   -- customers
-    DECLARE @Boxes TABLE (N INT PRIMARY KEY, ID INT);   -- containers
+-- 2. CONTAINERS (ContainerID 1-30)
+-- A new container starts 'in washing': it must pass a cleaning cycle first (C1).
+-- Container 30 is old and not used any more ('retired').
+INSERT INTO CONTAINER (ContainerType, Material, Volume, PurchaseDate, Status) VALUES
+('cup', 'Polypropylene', 400, '2026-05-25', 'in washing'),
+('cup', 'Polypropylene', 500, '2026-05-25', 'in washing'),
+('food box', 'Polypropylene', 1000, '2026-05-25', 'in washing'),
+('cup', 'Stainless Steel', 400, '2026-05-25', 'in washing'),
+('food box', 'Polypropylene', 1000, '2026-05-25', 'in washing'),
+('cup', 'Polypropylene', 350, '2026-05-25', 'in washing'),
+('cup', 'Polypropylene', 400, '2026-05-25', 'in washing'),
+('food box', 'Glass', 750, '2026-05-25', 'in washing'),
+('cup', 'Polypropylene', 350, '2026-05-25', 'in washing'),
+('food box', 'Glass', 750, '2026-05-25', 'in washing'),
+('cup', 'Polypropylene', 500, '2026-05-25', 'in washing'),
+('cup', 'Stainless Steel', 350, '2026-05-25', 'in washing'),
+('food box', 'Polypropylene', 1000, '2026-05-25', 'in washing'),
+('cup', 'Polypropylene', 500, '2026-05-25', 'in washing'),
+('food box', 'Polypropylene', 1000, '2026-05-25', 'in washing'),
+('cup', 'Stainless Steel', 400, '2026-05-25', 'in washing'),
+('cup', 'Polypropylene', 500, '2026-05-25', 'in washing'),
+('food box', 'Glass', 750, '2026-05-25', 'in washing'),
+('cup', 'Polypropylene', 400, '2026-05-25', 'in washing'),
+('food box', 'Glass', 750, '2026-05-25', 'in washing'),
+('cup', 'Polypropylene', 350, '2026-05-25', 'in washing'),
+('cup', 'Polypropylene', 400, '2026-05-25', 'in washing'),
+('food box', 'Polypropylene', 1000, '2026-05-25', 'in washing'),
+('cup', 'Stainless Steel', 350, '2026-05-25', 'in washing'),
+('food box', 'Polypropylene', 1000, '2026-05-25', 'in washing'),
+('cup', 'Polypropylene', 500, '2026-05-25', 'in washing'),
+('cup', 'Polypropylene', 350, '2026-05-25', 'in washing'),
+('food box', 'Glass', 750, '2026-05-25', 'in washing'),
+('cup', 'Polypropylene', 500, '2026-05-25', 'in washing'),
+('food box', 'Glass', 750, '2026-05-25', 'retired');
 
-    -----------------------------------------------------------------
-    -- partner businesses, washing facilities, customers
-    -----------------------------------------------------------------
-    INSERT INTO PARTNER_BUSINESS (Name, Type, Address, District, ContactPhone, JoinDate) VALUES
-    (N'Green Bean Cafe',       'cafe',       N'Tunalı Hilmi Cad. No:42',      N'Çankaya',      '03125550101', DATEADD(MONTH, -7, GETDATE())),
-    (N'Anadolu Lokantası',     'restaurant', N'Atatürk Bulvarı No:88',        N'Kızılay',      '03125550102', DATEADD(MONTH, -7, GETDATE())),
-    (N'Campus Canteen',        'canteen',    N'Ziya Gökalp Cad. No:30',       N'Kolej',        '03125550103', DATEADD(MONTH, -7, GETDATE())),
-    (N'Bahçeli Coffee Corner', 'cafe',       N'7. Cadde No:21',               N'Bahçelievler', '03125550104', DATEADD(MONTH, -6, GETDATE()));
-    INSERT INTO @B SELECT ROW_NUMBER() OVER (ORDER BY BusinessID), BusinessID FROM PARTNER_BUSINESS;
+-- CUP rows: only for the containers whose type is 'cup'
+INSERT INTO CUP (ContainerID, HasLid) VALUES
+(1, 1),
+(2, 1),
+(4, 1),
+(6, 0),
+(7, 1),
+(9, 0),
+(11, 1),
+(12, 0),
+(14, 1),
+(16, 1),
+(17, 1),
+(19, 1),
+(21, 0),
+(22, 1),
+(24, 0),
+(26, 1),
+(27, 0),
+(29, 1);
 
-    INSERT INTO WASHING_FACILITY (Name, Address, DailyCapacity, HygieneCertificateNo) VALUES
-    (N'EcoWash Ostim',        N'Ostim OSB 1234. Sok. No:5, Yenimahalle', 800, 'HYG-2026-0141'),
-    (N'CleanCycle Etimesgut', N'Etimesgut Sanayi Sitesi No:17',          500, 'HYG-2026-0287');
-    INSERT INTO @F SELECT ROW_NUMBER() OVER (ORDER BY FacilityID), FacilityID FROM WASHING_FACILITY;
+-- FOOD_BOX rows: only for the containers whose type is 'food box'
+INSERT INTO FOOD_BOX (ContainerID, CompartmentCount, IsMicrowaveSafe) VALUES
+(3, 1, 0),
+(5, 3, 0),
+(8, 3, 1),
+(10, 2, 1),
+(13, 2, 0),
+(15, 1, 0),
+(18, 1, 1),
+(20, 3, 1),
+(23, 3, 0),
+(25, 2, 0),
+(28, 2, 1),
+(30, 1, 1);
+GO
 
-    INSERT INTO CUSTOMER (FirstName, LastName, Email, Phone, RegistrationDate) VALUES
-    (N'Ayşe',   N'Yılmaz',  'ayse.yilmaz@example.com',  '05551110001', DATEADD(MONTH, -7, GETDATE())),
-    (N'Mehmet', N'Demir',   'mehmet.demir@example.com', '05551110002', DATEADD(MONTH, -7, GETDATE())),
-    (N'Zeynep', N'Kaya',    'zeynep.kaya@example.com',  '05551110003', DATEADD(MONTH, -7, GETDATE())),
-    (N'Can',    N'Öztürk',  'can.ozturk@example.com',   '05551110004', DATEADD(MONTH, -7, GETDATE())),
-    (N'Elif',   N'Çelik',   'elif.celik@example.com',   '05551110005', DATEADD(MONTH, -6, GETDATE())),
-    (N'Emre',   N'Arslan',  'emre.arslan@example.com',  '05551110006', DATEADD(MONTH, -6, GETDATE())),
-    (N'Selin',  N'Doğan',   'selin.dogan@example.com',  '05551110007', DATEADD(MONTH, -6, GETDATE())),
-    (N'Burak',  N'Şahin',   'burak.sahin@example.com',  '05551110008', DATEADD(MONTH, -6, GETDATE())),
-    (N'Deniz',  N'Aydın',   'deniz.aydin@example.com',  '05551110009', DATEADD(MONTH, -5, GETDATE())),
-    (N'Ece',    N'Koç',     'ece.koc@example.com',      '05551110010', DATEADD(MONTH, -5, GETDATE())),
-    (N'Kerem',  N'Polat',   'kerem.polat@example.com',  '05551110011', DATEADD(MONTH, -5, GETDATE())),
-    (N'İrem',   N'Güneş',   'irem.gunes@example.com',   '05551110012', DATEADD(MONTH, -5, GETDATE()));
-    INSERT INTO @C SELECT ROW_NUMBER() OVER (ORDER BY CustomerID), CustomerID FROM CUSTOMER;
+-- 3. CLEANING CYCLES
+-- Cycle 1 of every container is in June. The later cycles are the washing
+-- after each return (C6). Container 28 failed its first cycle,
+-- container 29 was never cleaned.
+INSERT INTO CLEANING_CYCLE (ContainerID, CycleNumber, FacilityID, CycleDate, Temperature, Result) VALUES
+(1, 1, 2, '2026-06-01', 83, 'passed'),
+(2, 1, 1, '2026-06-01', 84, 'passed'),
+(3, 1, 2, '2026-06-01', 85, 'passed'),
+(4, 1, 1, '2026-06-01', 86, 'passed'),
+(5, 1, 2, '2026-06-01', 87, 'passed'),
+(6, 1, 1, '2026-06-01', 88, 'passed'),
+(7, 1, 2, '2026-06-01', 89, 'passed'),
+(8, 1, 1, '2026-06-01', 82, 'passed'),
+(9, 1, 2, '2026-06-01', 83, 'passed'),
+(10, 1, 1, '2026-06-01', 84, 'passed'),
+(11, 1, 2, '2026-06-01', 85, 'passed'),
+(12, 1, 1, '2026-06-01', 86, 'passed'),
+(13, 1, 2, '2026-06-01', 87, 'passed'),
+(14, 1, 1, '2026-06-01', 88, 'passed'),
+(15, 1, 2, '2026-06-01', 89, 'passed'),
+(16, 1, 1, '2026-06-01', 82, 'passed'),
+(17, 1, 2, '2026-06-01', 83, 'passed'),
+(18, 1, 1, '2026-06-01', 84, 'passed'),
+(19, 1, 2, '2026-06-01', 85, 'passed'),
+(20, 1, 1, '2026-06-01', 86, 'passed'),
+(21, 1, 2, '2026-06-01', 87, 'passed'),
+(22, 1, 1, '2026-06-01', 88, 'passed'),
+(23, 1, 2, '2026-06-01', 89, 'passed'),
+(24, 1, 1, '2026-06-01', 82, 'passed'),
+(25, 1, 2, '2026-06-01', 83, 'passed'),
+(26, 1, 1, '2026-06-01', 84, 'passed'),
+(27, 1, 2, '2026-06-01', 85, 'passed'),
+(28, 1, 1, '2026-06-01', 55, 'failed'),
+(5, 2, 1, '2026-07-07', 80, 'passed'),
+(13, 2, 1, '2026-07-14', 82, 'passed'),
+(23, 2, 2, '2026-07-19', 81, 'passed'),
+(10, 2, 2, '2026-07-28', 83, 'passed'),
+(15, 2, 2, '2026-08-09', 85, 'passed'),
+(25, 2, 1, '2026-08-11', 86, 'passed'),
+(2, 2, 1, '2026-08-12', 84, 'passed'),
+(8, 2, 2, '2026-08-12', 58, 'failed'),
+(8, 3, 2, '2026-08-13', 87, 'passed'),
+(2, 3, 1, '2026-08-22', 88, 'passed'),
+(24, 2, 1, '2026-08-26', 80, 'passed'),
+(5, 3, 2, '2026-08-29', 89, 'passed'),
+(20, 2, 2, '2026-09-07', 81, 'passed'),
+(21, 2, 1, '2026-09-10', 84, 'passed'),
+(5, 4, 1, '2026-09-15', 82, 'passed'),
+(19, 2, 1, '2026-09-20', 86, 'passed'),
+(10, 3, 2, '2026-09-22', 85, 'passed'),
+(15, 3, 2, '2026-09-23', 83, 'passed'),
+(18, 2, 2, '2026-09-25', 87, 'passed'),
+(25, 3, 2, '2026-09-25', 89, 'passed'),
+(21, 3, 1, '2026-09-29', 88, 'passed'),
+(27, 2, 1, '2026-10-08', 80, 'passed'),
+(26, 2, 2, '2026-10-10', 81, 'passed'),
+(22, 2, 2, '2026-10-19', 83, 'passed'),
+(2, 4, 2, '2026-10-22', 85, 'passed'),
+(15, 4, 1, '2026-10-22', 84, 'passed'),
+(14, 2, 1, '2026-10-23', 58, 'failed'),
+(14, 3, 1, '2026-10-24', 82, 'passed'),
+(3, 2, 1, '2026-10-28', 86, 'passed'),
+(24, 3, 2, '2026-10-30', 87, 'passed'),
+(7, 2, 1, '2026-11-04', 88, 'passed'),
+(23, 3, 2, '2026-11-04', 89, 'passed'),
+(10, 4, 1, '2026-11-14', 80, 'passed'),
+(9, 2, 1, '2026-11-19', 82, 'passed'),
+(25, 4, 2, '2026-11-19', 83, 'passed'),
+(7, 3, 2, '2026-11-25', 81, 'passed'),
+(13, 3, 2, '2026-11-25', 85, 'passed'),
+(17, 2, 2, '2026-11-25', 58, 'failed'),
+(17, 3, 2, '2026-11-26', 87, 'passed'),
+(22, 3, 1, '2026-11-26', 86, 'passed'),
+(26, 3, 1, '2026-11-28', 84, 'passed'),
+(23, 4, 1, '2026-12-05', 88, 'passed'),
+(19, 3, 2, '2026-12-08', 89, 'passed'),
+(21, 4, 1, '2026-12-09', 82, 'passed'),
+(24, 4, 2, '2026-12-09', 81, 'passed');
 
-    -- first top-up of every customer (balance is calculated by UPDATE_BALANCE)
-    INSERT INTO DEPOSIT_TRANSACTION (CustomerID, LoanID, TransactionDateTime, Amount, Type, PaymentMethod)
-    SELECT ID, NULL, DATEADD(HOUR, N, DATEADD(MONTH, -6, GETDATE())), 300, 'top-up',
-           CASE WHEN N % 3 = 0 THEN 'cash' ELSE 'card' END
-    FROM @C;
+-- The cleaned containers wait at a partner business.
+-- STOCK_RULE checks that the last cycle of each one is 'passed'.
+UPDATE CONTAINER SET Status = 'at business', BusinessID = 1
+WHERE ContainerID IN (5, 17);
+UPDATE CONTAINER SET Status = 'at business', BusinessID = 2
+WHERE ContainerID IN (2, 6, 8, 13, 21, 23);
+UPDATE CONTAINER SET Status = 'at business', BusinessID = 3
+WHERE ContainerID IN (11, 14, 15, 19, 25, 27);
+UPDATE CONTAINER SET Status = 'at business', BusinessID = 4
+WHERE ContainerID IN (3, 4, 7, 9, 10, 12, 16, 18, 20, 22, 24, 26);
+GO
 
-    -----------------------------------------------------------------
-    -- 30 containers (cups and food boxes) and their first cleaning cycle
-    -----------------------------------------------------------------
-    DECLARE @i INT = 1, @id INT, @type VARCHAR(10);
-    DECLARE @start DATE = CAST(DATEADD(MONTH, -6, GETDATE()) AS DATE);
+-- 4. FINISHED LOANS (returned)
+-- C4: full refund if returned in 14 days as clean or dirty,
+--     half refund if returned late or damaged.
+INSERT INTO LOAN (CustomerID, ContainerID, IssueBusinessID, BorrowDateTime, DepositAmount, Status,
+                  ReturnBusinessID, ReturnDateTime, ReturnCondition, RefundAmount) VALUES
+(1, 5, 1, '2026-07-02 10:10', 100.00, 'returned', 1, '2026-07-06 12:40', 'dirty', 100.00),
+(6, 23, 3, '2026-07-06 10:20', 100.00, 'returned', 1, '2026-07-18 11:50', 'clean', 100.00),
+(11, 13, 1, '2026-07-12 11:30', 100.00, 'returned', 3, '2026-07-13 14:30', 'clean', 100.00),
+(4, 10, 2, '2026-07-17 17:00', 100.00, 'returned', 3, '2026-07-27 21:45', 'dirty', 100.00),
+(9, 2, 2, '2026-07-23 13:20', 50.00, 'returned', 3, '2026-08-11 17:35', 'clean', 25.00),
+(2, 15, 3, '2026-08-02 10:10', 100.00, 'returned', 4, '2026-08-08 10:25', 'clean', 100.00),
+(7, 25, 1, '2026-08-05 16:30', 100.00, 'returned', 2, '2026-08-10 18:15', 'damaged', 50.00),
+(12, 8, 4, '2026-08-08 18:30', 100.00, 'returned', 2, '2026-08-11 01:15', 'clean', 100.00),
+(5, 2, 3, '2026-08-13 18:00', 50.00, 'returned', 1, '2026-08-21 00:00', 'clean', 50.00),
+(10, 5, 4, '2026-08-17 10:20', 100.00, 'returned', 3, '2026-08-28 14:50', 'dirty', 100.00),
+(3, 24, 4, '2026-08-20 09:30', 50.00, 'returned', 3, '2026-08-25 10:30', 'clean', 50.00),
+(8, 20, 4, '2026-08-25 15:10', 100.00, 'returned', 2, '2026-09-06 20:40', 'clean', 100.00),
+(1, 5, 4, '2026-09-02 13:00', 100.00, 'returned', 3, '2026-09-14 16:15', 'dirty', 100.00),
+(6, 15, 3, '2026-09-04 11:00', 100.00, 'returned', 1, '2026-09-22 17:30', 'clean', 50.00),
+(11, 21, 1, '2026-09-08 09:00', 50.00, 'returned', 3, '2026-09-09 14:45', 'clean', 50.00),
+(4, 10, 1, '2026-09-11 14:10', 100.00, 'returned', 2, '2026-09-21 18:10', 'dirty', 100.00),
+(9, 19, 3, '2026-09-13 12:00', 50.00, 'returned', 2, '2026-09-19 14:30', 'clean', 50.00),
+(2, 18, 2, '2026-09-17 14:00', 100.00, 'returned', 3, '2026-09-24 20:00', 'damaged', 50.00),
+(7, 21, 2, '2026-09-20 10:50', 50.00, 'returned', 1, '2026-09-28 16:20', 'dirty', 50.00),
+(12, 25, 2, '2026-09-23 14:30', 100.00, 'returned', 1, '2026-09-24 21:00', 'clean', 100.00),
+(5, 27, 3, '2026-09-26 13:30', 50.00, 'returned', 3, '2026-10-07 15:45', 'clean', 50.00),
+(10, 26, 2, '2026-10-01 12:30', 50.00, 'returned', 4, '2026-10-09 16:00', 'dirty', 50.00),
+(3, 14, 2, '2026-10-04 10:00', 50.00, 'returned', 3, '2026-10-22 12:45', 'clean', 25.00),
+(8, 22, 2, '2026-10-07 13:30', 50.00, 'returned', 2, '2026-10-18 19:30', 'clean', 50.00),
+(1, 15, 4, '2026-10-12 10:00', 100.00, 'returned', 2, '2026-10-21 13:00', 'dirty', 100.00),
+(6, 2, 4, '2026-10-15 18:10', 50.00, 'returned', 3, '2026-10-21 19:10', 'clean', 50.00),
+(11, 3, 3, '2026-10-18 12:50', 100.00, 'returned', 1, '2026-10-27 15:20', 'clean', 100.00),
+(4, 24, 4, '2026-10-22 11:30', 50.00, 'returned', 4, '2026-10-29 17:15', 'dirty', 50.00),
+(9, 7, 3, '2026-10-24 13:40', 50.00, 'returned', 1, '2026-11-03 15:10', 'damaged', 25.00),
+(2, 23, 1, '2026-11-02 14:20', 100.00, 'returned', 4, '2026-11-03 20:35', 'clean', 100.00),
+(7, 10, 2, '2026-11-03 12:10', 100.00, 'returned', 4, '2026-11-13 16:25', 'dirty', 100.00),
+(12, 7, 4, '2026-11-07 15:30', 50.00, 'returned', 3, '2026-11-24 16:45', 'clean', 25.00),
+(5, 9, 1, '2026-11-10 18:00', 50.00, 'returned', 1, '2026-11-18 00:45', 'clean', 50.00),
+(10, 25, 4, '2026-11-12 14:20', 100.00, 'returned', 2, '2026-11-18 18:20', 'dirty', 100.00),
+(3, 26, 2, '2026-11-15 18:30', 50.00, 'returned', 4, '2026-11-27 23:45', 'clean', 50.00),
+(8, 13, 3, '2026-11-17 09:30', 100.00, 'returned', 1, '2026-11-24 12:00', 'clean', 100.00),
+(1, 22, 1, '2026-11-19 09:50', 50.00, 'returned', 1, '2026-11-25 13:35', 'dirty', 50.00),
+(6, 17, 1, '2026-11-22 09:10', 50.00, 'returned', 1, '2026-11-24 11:55', 'clean', 50.00),
+(4, 23, 3, '2026-11-26 18:20', 100.00, 'returned', 2, '2026-12-04 21:20', 'clean', 100.00),
+(4, 19, 1, '2026-12-02 15:10', 50.00, 'returned', 2, '2026-12-07 20:40', 'damaged', 25.00),
+(9, 1, 1, '2026-12-03 14:00', 50.00, 'returned', 1, '2026-12-16 18:00', 'clean', 50.00),
+(2, 24, 2, '2026-12-04 10:20', 50.00, 'returned', 4, '2026-12-08 16:20', 'clean', 50.00),
+(7, 21, 3, '2026-12-07 18:50', 50.00, 'returned', 1, '2026-12-08 22:05', 'dirty', 50.00);
 
-    WHILE @i <= 30
-    BEGIN
-        SET @type = CASE WHEN @i % 5 IN (0, 3) THEN 'food box' ELSE 'cup' END;
+-- LOANS THAT WERE NOT RETURNED
+-- They are inserted as 'open'. BORROW_RULES checks C1 and C3 and
+-- moves each container to the customer ('with customer').
+INSERT INTO LOAN (CustomerID, ContainerID, IssueBusinessID, BorrowDateTime, DepositAmount, Status) VALUES
+(9, 11, 3, '2026-09-08 13:20', 50.00, 'open'),
+(11, 27, 3, '2026-11-24 12:40', 50.00, 'open'),
+(12, 7, 4, '2026-11-28 17:10', 50.00, 'open'),
+(1, 25, 3, '2026-12-09 10:15', 100.00, 'open'),
+(2, 15, 3, '2026-12-10 11:15', 100.00, 'open'),
+(3, 17, 1, '2026-12-11 12:15', 50.00, 'open'),
+(4, 2, 2, '2026-12-12 13:15', 50.00, 'open'),
+(5, 6, 2, '2026-12-14 14:15', 50.00, 'open'),
+(6, 4, 4, '2026-12-15 15:15', 50.00, 'open'),
+(7, 16, 4, '2026-12-16 16:15', 50.00, 'open');
+GO
 
-        -- a new container starts as 'in washing' (column default)
-        INSERT INTO CONTAINER (ContainerType, Material, Volume, PurchaseDate)
-        VALUES (@type,
-                CASE WHEN @type = 'cup'
-                     THEN CASE WHEN @i % 4 = 0 THEN 'Stainless Steel' ELSE 'Polypropylene' END
-                     ELSE CASE WHEN @i % 2 = 0 THEN 'Glass' ELSE 'Polypropylene' END END,
-                CASE WHEN @type = 'cup'
-                     THEN CASE @i % 3 WHEN 0 THEN 350 WHEN 1 THEN 400 ELSE 500 END
-                     ELSE CASE WHEN @i % 2 = 0 THEN 750 ELSE 1000 END END,
-                DATEADD(DAY, -10, @start));
-        SET @id = SCOPE_IDENTITY();
-        INSERT INTO @Boxes VALUES (@i, @id);
+-- 5. C5: a loan not returned 30 days after its due date (14 + 30 = 44 days) is lost.
+-- RETURN_CONTAINER changes the container status to 'lost'.
+UPDATE LOAN SET Status = 'lost'
+WHERE Status = 'open' AND BorrowDateTime < DATEADD(DAY, -44, GETDATE());
 
-        IF @type = 'cup'
-            INSERT INTO CUP (ContainerID, HasLid) VALUES (@id, CASE WHEN @i % 3 = 0 THEN 0 ELSE 1 END);
-        ELSE
-            INSERT INTO FOOD_BOX (ContainerID, CompartmentCount, IsMicrowaveSafe)
-            VALUES (@id, 1 + @i % 3, CASE WHEN @i % 2 = 0 THEN 1 ELSE 0 END);
+-- C4: an open loan after its due date (14 days) is overdue.
+UPDATE LOAN SET Status = 'overdue'
+WHERE Status = 'open' AND BorrowDateTime < DATEADD(DAY, -14, GETDATE());
+GO
 
-        IF @i <= 27
-        BEGIN
-            -- C1/C6: passed first cycle, then the container goes to a business
-            INSERT INTO CLEANING_CYCLE (ContainerID, CycleNumber, FacilityID, CycleDate, Temperature, Result)
-            VALUES (@id, 1, (SELECT ID FROM @F WHERE N = 1 + @i % 2), @start, 82 + @i % 8, 'passed');
+-- 6. DEPOSIT TRANSACTIONS
+-- Top-ups (paid by card or cash, no loan)
+INSERT INTO DEPOSIT_TRANSACTION (CustomerID, LoanID, TransactionDateTime, Amount, Type, PaymentMethod) VALUES
+(1, NULL, '2026-06-15 11:00', 300.00, 'top-up', 'card'),
+(2, NULL, '2026-06-15 12:00', 300.00, 'top-up', 'card'),
+(3, NULL, '2026-06-15 13:00', 300.00, 'top-up', 'cash'),
+(4, NULL, '2026-06-15 14:00', 300.00, 'top-up', 'card'),
+(5, NULL, '2026-06-15 15:00', 300.00, 'top-up', 'card'),
+(6, NULL, '2026-06-15 16:00', 300.00, 'top-up', 'cash'),
+(7, NULL, '2026-06-15 17:00', 300.00, 'top-up', 'card'),
+(8, NULL, '2026-06-15 18:00', 300.00, 'top-up', 'card'),
+(9, NULL, '2026-06-15 19:00', 300.00, 'top-up', 'cash'),
+(10, NULL, '2026-06-15 20:00', 300.00, 'top-up', 'card'),
+(11, NULL, '2026-06-15 21:00', 300.00, 'top-up', 'card'),
+(12, NULL, '2026-06-15 22:00', 300.00, 'top-up', 'cash');
 
-            UPDATE CONTAINER
-            SET Status = 'at business', BusinessID = (SELECT ID FROM @B WHERE N = 1 + (@i - 1) % 4)
-            WHERE ContainerID = @id;
-        END
-        ELSE IF @i = 28
-            -- a failed cycle: this container stays in washing
-            INSERT INTO CLEANING_CYCLE (ContainerID, CycleNumber, FacilityID, CycleDate, Temperature, Result)
-            VALUES (@id, 1, (SELECT ID FROM @F WHERE N = 1), @start, 55, 'failed');
-        -- containers 29 and 30 are never cleaned (query P3)
+-- A deposit charge for every loan and a refund for every returned loan.
+-- The values come from the LOAN table, so we do not type them again.
+INSERT INTO DEPOSIT_TRANSACTION (CustomerID, LoanID, TransactionDateTime, Amount, Type, PaymentMethod)
+SELECT CustomerID, LoanID, BorrowDateTime, DepositAmount, 'deposit charge', 'balance'
+FROM LOAN
+UNION ALL
+SELECT CustomerID, LoanID, ReturnDateTime, RefundAmount, 'refund', 'balance'
+FROM LOAN
+WHERE Status = 'returned';
+GO
 
-        SET @i += 1;
-    END;
-
-    -- container 30 is retired
-    UPDATE CONTAINER SET Status = 'retired' WHERE ContainerID = (SELECT ID FROM @Boxes WHERE N = 30);
-
-    -----------------------------------------------------------------
-    -- finished loans of the last 6 months (borrow -> charge -> return -> refund -> clean)
-    -----------------------------------------------------------------
-    DECLARE @Months TABLE (Idx INT PRIMARY KEY, Cnt INT);
-    INSERT INTO @Months VALUES (0, 8), (1, 11), (2, 14), (3, 13), (4, 15), (5, 4);
-
-    DECLARE @month0 DATE = DATEFROMPARTS(YEAR(GETDATE()), MONTH(GETDATE()), 1);
-    DECLARE @m INT = 0, @j INT, @k INT = 0, @cnt INT, @span INT, @mstart DATETIME;
-    DECLARE @cust INT, @cont INT, @biz INT, @loan INT, @cyc INT;
-    DECLARE @dep DECIMAL(10,2), @refund DECIMAL(10,2), @days INT, @cond VARCHAR(10);
-    DECLARE @borrow DATETIME, @ret DATETIME;
-
-    WHILE @m <= 5
-    BEGIN
-        SET @mstart = DATEADD(MONTH, @m - 5, @month0);
-        SET @cnt = (SELECT Cnt FROM @Months WHERE Idx = @m);
-        SET @span = DATEDIFF(DAY, @mstart, DATEADD(MONTH, 1, @mstart)) - 1;
-        IF @m = 5
-        BEGIN
-            -- this month: only loans that started at least 3 days ago
-            SET @span = DAY(GETDATE()) - 4;
-            IF @span < 1 SET @cnt = 0;
-        END;
-
-        SET @j = 0;
-        WHILE @j < @cnt
-        BEGIN
-            SET @borrow = DATEADD(MINUTE, @j * @span * 1440 / @cnt + 540 + (@k * 47) % 600, @mstart);
-            SET @cust = (SELECT ID FROM @C WHERE N = 1 + (@k * 5) % 12);
-
-            SELECT TOP 1 @cont = ContainerID, @type = ContainerType, @biz = BusinessID
-            FROM CONTAINER
-            WHERE Status = 'at business'
-            ORDER BY (ContainerID * 7 + @k * 13) % 29, ContainerID;
-
-            SET @dep = CASE WHEN @type = 'food box' THEN 100 ELSE 50 END;   -- C2
-
-            IF (SELECT DepositBalance FROM CUSTOMER WHERE CustomerID = @cust) < @dep
-                INSERT INTO DEPOSIT_TRANSACTION (CustomerID, LoanID, TransactionDateTime, Amount, Type, PaymentMethod)
-                VALUES (@cust, NULL, DATEADD(HOUR, -3, @borrow), 200, 'top-up', 'card');
-
-            -- borrowing (BORROW_RULES moves the container to the customer)
-            INSERT INTO LOAN (CustomerID, ContainerID, IssueBusinessID, BorrowDateTime, DepositAmount, Status)
-            VALUES (@cust, @cont, @biz, @borrow, @dep, 'open');
-            SET @loan = SCOPE_IDENTITY();
-
-            INSERT INTO DEPOSIT_TRANSACTION (CustomerID, LoanID, TransactionDateTime, Amount, Type, PaymentMethod)
-            VALUES (@cust, @loan, @borrow, @dep, 'deposit charge', 'balance');
-
-            IF @m = 2 AND @j = 5
-            BEGIN
-                -- C5: never returned -> lost, the deposit is kept
-                UPDATE LOAN SET Status = 'lost' WHERE LoanID = @loan;
-            END
-            ELSE
-            BEGIN
-                SET @days = CASE WHEN @k % 9 = 4 THEN 15 + @k % 5 ELSE 1 + (@k * 7) % 12 END;
-                SET @ret = DATEADD(HOUR, @days * 24 + (@k * 5) % 9, @borrow);
-                IF @ret > DATEADD(HOUR, -2, GETDATE()) SET @ret = DATEADD(HOUR, -2, GETDATE());
-                SET @cond = CASE WHEN @k % 11 = 6 THEN 'damaged' WHEN @k % 3 = 0 THEN 'dirty' ELSE 'clean' END;
-
-                -- C4: full refund, or half if late or damaged
-                SET @refund = CASE WHEN @cond = 'damaged' OR @ret > DATEADD(DAY, 14, @borrow)
-                                   THEN @dep / 2 ELSE @dep END;
-
-                -- return (RETURN_CONTAINER sends the container to washing)
-                UPDATE LOAN
-                SET Status = 'returned',
-                    ReturnBusinessID = (SELECT ID FROM @B WHERE N = 1 + (@k * 3) % 4),
-                    ReturnDateTime = @ret,
-                    ReturnCondition = @cond,
-                    RefundAmount = @refund
-                WHERE LoanID = @loan;
-
-                INSERT INTO DEPOSIT_TRANSACTION (CustomerID, LoanID, TransactionDateTime, Amount, Type, PaymentMethod)
-                VALUES (@cust, @loan, @ret, @refund, 'refund', 'balance');
-
-                -- C6: cleaning, then back to a business (recent returns are still in washing)
-                IF @ret < DATEADD(DAY, -3, GETDATE())
-                BEGIN
-                    SET @cyc = (SELECT MAX(CycleNumber) FROM CLEANING_CYCLE WHERE ContainerID = @cont);
-
-                    IF @k % 15 = 7
-                    BEGIN
-                        INSERT INTO CLEANING_CYCLE (ContainerID, CycleNumber, FacilityID, CycleDate, Temperature, Result)
-                        VALUES (@cont, @cyc + 1, (SELECT ID FROM @F WHERE N = 1 + @k % 2),
-                                CAST(DATEADD(DAY, 1, @ret) AS DATE), 58, 'failed');
-                        SET @cyc += 1;
-                    END;
-
-                    INSERT INTO CLEANING_CYCLE (ContainerID, CycleNumber, FacilityID, CycleDate, Temperature, Result)
-                    VALUES (@cont, @cyc + 1, (SELECT ID FROM @F WHERE N = 1 + @k % 2),
-                            CAST(DATEADD(DAY, 2, @ret) AS DATE), 80 + @k % 10, 'passed');
-
-                    UPDATE CONTAINER
-                    SET Status = 'at business', BusinessID = (SELECT ID FROM @B WHERE N = 1 + (@k * 7) % 4)
-                    WHERE ContainerID = @cont;
-                END;
-            END;
-
-            SET @j += 1;
-            SET @k += 1;
-        END;
-
-        SET @m += 1;
-    END;
-
-    -----------------------------------------------------------------
-    -- loans that are open now (customer 1 has two of them)
-    -----------------------------------------------------------------
-    DECLARE @open TABLE (N INT PRIMARY KEY, CustN INT, HoursAgo INT);
-    INSERT INTO @open VALUES (0, 1, 5), (1, 2, 30), (2, 3, 62), (3, 4, 95), (4, 5, 120), (5, 6, 150), (6, 1, 190);
-
-    SET @i = 0;
-    WHILE @i <= 6
-    BEGIN
-        SET @borrow = DATEADD(HOUR, -(SELECT HoursAgo FROM @open WHERE N = @i), GETDATE());
-        SET @cust = (SELECT ID FROM @C WHERE N = (SELECT CustN FROM @open WHERE N = @i));
-
-        SELECT TOP 1 @cont = ContainerID, @type = ContainerType, @biz = BusinessID
-        FROM CONTAINER WHERE Status = 'at business'
-        ORDER BY (ContainerID * 11 + @i * 5) % 23, ContainerID;
-        SET @dep = CASE WHEN @type = 'food box' THEN 100 ELSE 50 END;
-
-        IF (SELECT DepositBalance FROM CUSTOMER WHERE CustomerID = @cust) < @dep
-            INSERT INTO DEPOSIT_TRANSACTION (CustomerID, LoanID, TransactionDateTime, Amount, Type, PaymentMethod)
-            VALUES (@cust, NULL, DATEADD(HOUR, -1, @borrow), 200, 'top-up', 'card');
-
-        INSERT INTO LOAN (CustomerID, ContainerID, IssueBusinessID, BorrowDateTime, DepositAmount, Status)
-        VALUES (@cust, @cont, @biz, @borrow, @dep, 'open');
-        SET @loan = SCOPE_IDENTITY();
-
-        INSERT INTO DEPOSIT_TRANSACTION (CustomerID, LoanID, TransactionDateTime, Amount, Type, PaymentMethod)
-        VALUES (@cust, @loan, @borrow, @dep, 'deposit charge', 'balance');
-
-        SET @i += 1;
-    END;
-
-    -----------------------------------------------------------------
-    -- two overdue loans (borrowed more than 14 days ago, customers 11 and 12)
-    -----------------------------------------------------------------
-    SET @i = 0;
-    WHILE @i <= 1
-    BEGIN
-        SET @borrow = DATEADD(DAY, -(21 - @i * 4), GETDATE());
-        SET @cust = (SELECT ID FROM @C WHERE N = 11 + @i);
-
-        SELECT TOP 1 @cont = ContainerID, @type = ContainerType, @biz = BusinessID
-        FROM CONTAINER WHERE Status = 'at business'
-        ORDER BY ContainerID DESC;
-        SET @dep = CASE WHEN @type = 'food box' THEN 100 ELSE 50 END;
-
-        IF (SELECT DepositBalance FROM CUSTOMER WHERE CustomerID = @cust) < @dep
-            INSERT INTO DEPOSIT_TRANSACTION (CustomerID, LoanID, TransactionDateTime, Amount, Type, PaymentMethod)
-            VALUES (@cust, NULL, DATEADD(HOUR, -1, @borrow), 200, 'top-up', 'card');
-
-        INSERT INTO LOAN (CustomerID, ContainerID, IssueBusinessID, BorrowDateTime, DepositAmount, Status)
-        VALUES (@cust, @cont, @biz, @borrow, @dep, 'open');
-        SET @loan = SCOPE_IDENTITY();
-
-        INSERT INTO DEPOSIT_TRANSACTION (CustomerID, LoanID, TransactionDateTime, Amount, Type, PaymentMethod)
-        VALUES (@cust, @loan, @borrow, @dep, 'deposit charge', 'balance');
-
-        UPDATE LOAN SET Status = 'overdue' WHERE LoanID = @loan;
-
-        SET @i += 1;
-    END;
-
-    -----------------------------------------------------------------
-    -- application users (passwords are stored as SHA-256 hashes)
-    -- demo passwords: admin -> admin123, staff users -> staff123
-    -----------------------------------------------------------------
-    INSERT INTO APP_USER (Username, PasswordHash, FullName, Role, BusinessID) VALUES
-    ('admin',           CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'admin123'), 2), N'EcoLoop Admin', 'admin', NULL),
-    ('greenbean.staff', CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'staff123'), 2), N'Ali Vural',     'staff', (SELECT ID FROM @B WHERE N = 1)),
-    ('canteen.staff',   CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'staff123'), 2), N'Gizem Tan',     'staff', (SELECT ID FROM @B WHERE N = 3));
-
-    COMMIT TRANSACTION;
-    PRINT 'Sample data added.';
-END TRY
-BEGIN CATCH
-    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-    THROW;
-END CATCH;
+-- 7. APPLICATION USERS
+-- Passwords are saved only as a SHA-256 hash (demo passwords: admin123, staff123).
+INSERT INTO APP_USER (Username, PasswordHash, FullName, Role, BusinessID) VALUES
+('admin',           CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'admin123'), 2), N'EcoLoop Admin', 'admin', NULL),
+('greenbean.staff', CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'staff123'), 2), N'Ali Vural',     'staff', 1),
+('canteen.staff',   CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'staff123'), 2), N'Gizem Tan',     'staff', 3);
 GO
 
 -- quick check
-SELECT (SELECT COUNT(*) FROM PARTNER_BUSINESS)    AS Businesses,
-       (SELECT COUNT(*) FROM CUSTOMER)            AS Customers,
-       (SELECT COUNT(*) FROM CONTAINER)           AS Containers,
-       (SELECT COUNT(*) FROM CLEANING_CYCLE)      AS CleaningCycles,
-       (SELECT COUNT(*) FROM LOAN)                AS Loans,
-       (SELECT COUNT(*) FROM DEPOSIT_TRANSACTION) AS Transactions,
-       (SELECT COUNT(*) FROM APP_USER)            AS Users;
+SELECT Status, COUNT(*) AS Loans FROM LOAN GROUP BY Status;
+SELECT Status, COUNT(*) AS Containers FROM CONTAINER GROUP BY Status;
+SELECT CustomerID, FirstName, DepositBalance FROM CUSTOMER;
 GO
