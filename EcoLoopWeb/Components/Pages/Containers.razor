@@ -103,7 +103,7 @@
 
 <!-- Search -->
 <div class="mb-3 d-flex gap-2">
-    <input class="form-control w-50" placeholder="Search by type, material, status, or partner business..." @bind="searchText" />
+    <input class="form-control w-50" placeholder="Search by container ID, type, material, status, or business..." @bind="searchText" />
     <button class="btn btn-outline-primary" @onclick="LoadList">Search</button>
     <button class="btn btn-outline-secondary" @onclick="ClearSearch">Clear</button>
 </div>
@@ -202,11 +202,20 @@
             if (!string.IsNullOrWhiteSpace(searchText))
             {
                 var term = searchText.Trim();
-                query = query.Where(c =>
-                    c.ContainerType.Contains(term) ||
-                    c.Material.Contains(term) ||
-                    c.Status.Contains(term) ||
-                    (c.PARTNER_BUSINESS != null && c.PARTNER_BUSINESS.Name.Contains(term)));
+                int id;
+                if (int.TryParse(term, out id))
+                {
+                    // F11: a number is the container ID (written on the QR code)
+                    query = query.Where(c => c.ContainerID == id);
+                }
+                else
+                {
+                    query = query.Where(c =>
+                        c.ContainerType.Contains(term) ||
+                        c.Material.Contains(term) ||
+                        c.Status.Contains(term) ||
+                        (c.PARTNER_BUSINESS != null && c.PARTNER_BUSINESS.Name.Contains(term)));
+                }
             }
 
             containers = query.OrderByDescending(c => c.ContainerID).ToList();

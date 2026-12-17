@@ -102,12 +102,52 @@ else
     </div>
 }
 
-<!-- Search -->
-<div class="mb-3 d-flex gap-2 flex-wrap">
-    <input class="form-control w-50" placeholder="Search by customer, business, status, or container type..." @bind="searchText" />
-    <button class="btn btn-outline-primary" @onclick="LoadList">Search</button>
-    <button class="btn btn-outline-secondary" @onclick="ClearSearch">Clear</button>
-    <button class="btn btn-outline-danger ms-auto" @onclick="CheckOverdue">Check Overdue Loans</button>
+<!-- Return by container ID (F6: the ID is written on the QR code of the container) -->
+<div class="card p-3 mb-3">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-3">
+            <label class="form-label mb-1">Return by Container ID (QR code)</label>
+            <input type="number" class="form-control" placeholder="e.g. 12" @bind="qrContainerId" />
+        </div>
+        <div class="col-md-3">
+            <button class="btn btn-success w-100" @onclick="FindLoanByContainer">Find Open Loan</button>
+        </div>
+        <div class="col-md-6 text-end">
+            <button class="btn btn-outline-danger" @onclick="CheckOverdue">Check Overdue Loans</button>
+        </div>
+    </div>
+</div>
+
+<!-- Search and filter (F11) -->
+<div class="card p-3 mb-3">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-4">
+            <label class="form-label mb-1">Customer or business</label>
+            <input class="form-control" placeholder="Search by customer or business name..." @bind="searchText" />
+        </div>
+        <div class="col-md-2">
+            <label class="form-label mb-1">Status</label>
+            <select class="form-select" @bind="statusFilter">
+                <option value="">all</option>
+                @foreach (var st in DbValues.LoanStatuses)
+                {
+                    <option value="@st">@st</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label mb-1">Borrowed from</label>
+            <input type="date" class="form-control" @bind="fromDate" />
+        </div>
+        <div class="col-md-2">
+            <label class="form-label mb-1">Borrowed until</label>
+            <input type="date" class="form-control" @bind="toDate" />
+        </div>
+        <div class="col-md-2 d-flex gap-2">
+            <button class="btn btn-outline-primary w-100" @onclick="LoadList">Filter</button>
+            <button class="btn btn-outline-secondary" @onclick="ClearSearch">Clear</button>
+        </div>
+    </div>
 </div>
 
 <!-- Loans Table -->
@@ -174,7 +214,12 @@ else
     private DateTime returnDate = DateTime.Now;
     private string returnCondition = "clean";
 
+    // search and filter
     private string searchText = "";
+    private string statusFilter = "";
+    private DateTime? fromDate;
+    private DateTime? toDate;
+    private int? qrContainerId;
     private string? message;
     private bool isError = false;
 
@@ -247,15 +292,32 @@ else
                 .Include(l => l.PARTNER_BUSINESS1)
                 .AsQueryable();
 
+            // customer or business name
             if (!string.IsNullOrWhiteSpace(searchText))
             {
                 var term = searchText.Trim();
                 query = query.Where(l =>
                     (l.CUSTOMER.FirstName + " " + l.CUSTOMER.LastName).Contains(term) ||
-                    l.CONTAINER.ContainerType.Contains(term) ||
                     l.PARTNER_BUSINESS.Name.Contains(term) ||
-                    (l.PARTNER_BUSINESS1 != null && l.PARTNER_BUSINESS1.Name.Contains(term)) ||
-                    l.Status.Contains(term));
+                    (l.PARTNER_BUSINESS1 != null && l.PARTNER_BUSINESS1.Name.Contains(term)));
+            }
+
+            // status
+            if (statusFilter != "")
+            {
+                query = query.Where(l => l.Status == statusFilter);
+            }
+
+            // date range (the "until" day is included)
+            if (fromDate != null)
+            {
+                DateTime start = fromDate.Value;
+                query = query.Where(l => l.BorrowDateTime >= start);
+            }
+            if (toDate != null)
+            {
+                DateTime end = toDate.Value.AddDays(1);
+                query = query.Where(l => l.BorrowDateTime < end);
             }
 
             loans = query.OrderByDescending(l => l.LoanID).ToList();
@@ -526,7 +588,45 @@ else
     private void ClearSearch()
     {
         searchText = "";
+        statusFilter = "";
+        fromDate = null;
+        toDate = null;
         LoadList();
+    }
+
+    // F6: find the open loan of the container whose ID is on the QR code
+    private void FindLoanByContainer()
+    {
+        if (qrContainerId == null)
+        {
+            message = "Please enter a container ID.";
+            isError = true;
+            return;
+        }
+
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            int containerId = qrContainerId.Value;
+            var loan = db.LOANs
+                .Include(l => l.CUSTOMER)
+                .Include(l => l.CONTAINER)
+                .FirstOrDefault(l => l.ContainerID == containerId && (l.Status == "open" || l.Status == "overdue"));
+
+            if (loan == null)
+            {
+                message = $"Container #{containerId} has no open loan.";
+                isError = true;
+                return;
+            }
+
+            StartReturn(loan);
+            qrContainerId = null;
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
     }
 
     private void ShowInfo(string text)
