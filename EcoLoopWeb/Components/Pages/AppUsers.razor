@@ -1,0 +1,292 @@
+@page "/app-users"
+@rendermode InteractiveServer
+@using EcoLoopData
+@using System.Data.Entity
+@using System.Security.Cryptography
+@using System.Text
+@inject IJSRuntime JS
+
+<h3>App User Management</h3>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(isError ? "alert-danger" : "alert-success")">@message</div>
+}
+
+<!-- Create / Edit Form -->
+<div class="card p-3 mb-4">
+    <h5>@(editingId == null ? "Add New App User" : $"Edit App User (ID: {editingId})")</h5>
+    <div class="row g-2">
+        <div class="col-md-3">
+            <label class="form-label mb-1">Username</label>
+            <input class="form-control" @bind="formModel.Username" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label mb-1">Full Name</label>
+            <input class="form-control" @bind="formModel.FullName" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label mb-1">Password @(editingId != null ? "(empty = keep the old one)" : "")</label>
+            <input type="password" class="form-control" autocomplete="new-password" @bind="password" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label mb-1">Role</label>
+            <select class="form-select" @bind="formModel.Role" @bind:after="OnRoleChanged">
+                @foreach (var r in DbValues.UserRoles)
+                {
+                    <option value="@r">@r</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label mb-1">Partner Business (staff only)</label>
+            <select class="form-select" @bind="formModel.BusinessID" disabled="@(formModel.Role != "staff")">
+                <option value="">-- None --</option>
+                @foreach (var b in businesses)
+                {
+                    <option value="@b.BusinessID">@b.BusinessID - @b.Name</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2 d-flex align-items-end">
+            <div class="form-check mb-2">
+                <input type="checkbox" class="form-check-input" id="isActive" @bind="formModel.IsActive" />
+                <label class="form-check-label" for="isActive">Active</label>
+            </div>
+        </div>
+        <div class="col-md-3"></div>
+        <div class="col-md-3 d-flex align-items-end gap-2">
+            <button class="btn btn-primary w-100" @onclick="Save">
+                @(editingId == null ? "Add" : "Update")
+            </button>
+            @if (editingId != null)
+            {
+                <button class="btn btn-secondary" @onclick="ClearForm">Cancel</button>
+            }
+        </div>
+        <div class="col-12 small text-muted">
+            An admin works for the operator (no business); a staff member works at one partner business. Passwords are stored only as a SHA-256 hash.
+        </div>
+    </div>
+</div>
+
+<!-- Search -->
+<div class="mb-3 d-flex gap-2">
+    <input class="form-control w-50" placeholder="Search by username, full name, or role..." @bind="searchText" />
+    <button class="btn btn-outline-primary" @onclick="LoadList">Search</button>
+    <button class="btn btn-outline-secondary" @onclick="ClearSearch">Clear</button>
+</div>
+
+<!-- App Users Table -->
+<table class="table table-striped table-bordered table-sm align-middle">
+    <thead class="table-dark">
+        <tr>
+            <th>ID</th>
+            <th>Username</th>
+            <th>Full Name</th>
+            <th>Role</th>
+            <th>Partner Business</th>
+            <th>Active</th>
+            <th>Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var u in users)
+        {
+            <tr>
+                <td>@u.UserID</td>
+                <td>@u.Username</td>
+                <td>@u.FullName</td>
+                <td><span class="status-badge @DbValues.Badge(u.Role)">@u.Role</span></td>
+                <td>@(u.PARTNER_BUSINESS?.Name ?? "-")</td>
+                <td>@(u.IsActive ? "yes" : "no")</td>
+                <td>
+                    <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(u)">Edit</button>
+                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(u)">Delete</button>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<APP_USER> users = new();
+    private List<PARTNER_BUSINESS> businesses = new();
+    private APP_USER formModel = NewUser();
+    private string password = "";
+    private int? editingId = null;
+    private string searchText = "";
+    private string? message;
+    private bool isError = false;
+
+    private static APP_USER NewUser() => new() { Role = "staff", IsActive = true };
+
+    private static string HashPassword(string text) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    protected override void OnInitialized()
+    {
+        LoadList();
+    }
+
+    private void LoadList()
+    {
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            businesses = db.PARTNER_BUSINESS.OrderBy(b => b.Name).ToList();
+
+            var query = db.APP_USER.Include(u => u.PARTNER_BUSINESS).AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(searchText))
+            {
+                var term = searchText.Trim();
+                query = query.Where(u =>
+                    u.Username.Contains(term) ||
+                    u.FullName.Contains(term) ||
+                    u.Role.Contains(term));
+            }
+
+            users = query.OrderByDescending(u => u.UserID).ToList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void OnRoleChanged()
+    {
+        if (formModel.Role == "admin") formModel.BusinessID = null;
+    }
+
+    private void Save()
+    {
+        if (string.IsNullOrWhiteSpace(formModel.Username) || string.IsNullOrWhiteSpace(formModel.FullName))
+        {
+            message = "Please fill in the username and full name.";
+            isError = true;
+            return;
+        }
+        if (editingId == null && string.IsNullOrWhiteSpace(password))
+        {
+            message = "Please enter a password for the new user.";
+            isError = true;
+            return;
+        }
+        if (formModel.Role == "staff" && formModel.BusinessID == null)
+        {
+            message = "A staff member must belong to a partner business.";
+            isError = true;
+            return;
+        }
+        int? businessId = formModel.Role == "staff" ? formModel.BusinessID : null;
+
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+
+            if (editingId == null)
+            {
+                db.APP_USER.Add(new APP_USER
+                {
+                    Username = formModel.Username.Trim(),
+                    PasswordHash = HashPassword(password),
+                    FullName = formModel.FullName.Trim(),
+                    Role = formModel.Role,
+                    BusinessID = businessId,
+                    IsActive = formModel.IsActive,
+                    ModifiedAt = DateTime.Now
+                });
+                db.SaveChanges();
+                ShowInfo("New app user added successfully.");
+            }
+            else
+            {
+                var existing = db.APP_USER.Find(editingId);
+                if (existing != null)
+                {
+                    existing.Username = formModel.Username.Trim();
+                    existing.FullName = formModel.FullName.Trim();
+                    existing.Role = formModel.Role;
+                    existing.BusinessID = businessId;
+                    existing.IsActive = formModel.IsActive;
+                    if (!string.IsNullOrWhiteSpace(password))
+                        existing.PasswordHash = HashPassword(password);
+                    existing.ModifiedAt = DateTime.Now;
+                    db.SaveChanges();
+                    ShowInfo("App user updated successfully.");
+                }
+            }
+
+            ClearForm();
+            LoadList();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void SelectForEdit(APP_USER u)
+    {
+        editingId = u.UserID;
+        password = "";
+        formModel = new APP_USER
+        {
+            Username = u.Username,
+            FullName = u.FullName,
+            Role = u.Role,
+            BusinessID = u.BusinessID,
+            IsActive = u.IsActive
+        };
+    }
+
+    private async Task Delete(APP_USER u)
+    {
+        bool ok = await JS.InvokeAsync<bool>("confirm", $"Delete user {u.Username}?");
+        if (!ok) return;
+
+        try
+        {
+            using var db = new EcoLoopDBEntities();
+            var item = db.APP_USER.Find(u.UserID);
+            if (item != null)
+            {
+                db.APP_USER.Remove(item);
+                db.SaveChanges();
+                ShowInfo("App user deleted successfully.");
+                LoadList();
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void ClearSearch()
+    {
+        searchText = "";
+        LoadList();
+    }
+
+    private void ClearForm()
+    {
+        editingId = null;
+        password = "";
+        formModel = NewUser();
+    }
+
+    private void ShowInfo(string text)
+    {
+        message = text;
+        isError = false;
+    }
+
+    private void ShowError(Exception ex)
+    {
+        message = DbValues.ErrorText(ex);
+        isError = true;
+    }
+}

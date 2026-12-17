@@ -2,6 +2,7 @@
 @rendermode InteractiveServer
 @using EcoLoopData
 @using System.Data.Entity
+@inject IJSRuntime JS
 
 <h3>Deposit Transaction Management</h3>
 
@@ -16,51 +17,52 @@
     <div class="row g-2">
         <div class="col-md-4">
             <label class="form-label mb-1">Customer</label>
-            <select class="form-select" @bind="formModel.CustomerID">
+            <select class="form-select" @bind="formModel.CustomerID" @bind:after="OnCustomerChanged" disabled="@(editingId != null)">
                 <option value="0">-- Select Customer --</option>
                 @foreach (var c in customers)
                 {
-                    <option value="@c.CustomerID">@c.CustomerID - @c.FirstName @c.LastName</option>
+                    <option value="@c.CustomerID">@c.CustomerID - @c.FirstName @c.LastName (balance @c.DepositBalance.ToString("N2") TL)</option>
                 }
             </select>
         </div>
-        <div class="col-md-4">
-            <label class="form-label mb-1">Loan (Optional)</label>
-            <select class="form-select" @bind="formModel.LoanID">
-                <option value="">-- None --</option>
-                @foreach (var l in loans)
+        <div class="col-md-2">
+            <label class="form-label mb-1">Type</label>
+            <select class="form-select" @bind="formModel.Type" @bind:after="OnTypeChanged" disabled="@(editingId != null)">
+                @foreach (var t in DbValues.TransactionTypes)
                 {
-                    <option value="@l.LoanID">Loan #@l.LoanID - @(l.CUSTOMER != null ? $"{l.CUSTOMER.FirstName} {l.CUSTOMER.LastName}" : $"Customer #{l.CustomerID}") (@l.Status)</option>
+                    <option value="@t">@t</option>
                 }
             </select>
         </div>
-        <div class="col-md-4">
-            <label class="form-label mb-1">Amount</label>
-            <input type="number" step="0.01" class="form-control" @bind="formModel.Amount" />
+        <div class="col-md-3">
+            <label class="form-label mb-1">Loan @(formModel.Type == "top-up" ? "(not used for a top-up)" : "(required)")</label>
+            <select class="form-select" @bind="formModel.LoanID" disabled="@(formModel.Type == "top-up" || editingId != null)">
+                <option value="">-- None --</option>
+                @foreach (var l in CustomerLoans)
+                {
+                    <option value="@l.LoanID">Loan #@l.LoanID - @l.BorrowDateTime.ToString("dd.MM.yyyy") (@l.Status)</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label mb-1">Amount (TL)</label>
+            <input type="number" step="0.01" min="0.01" class="form-control" @bind="formModel.Amount" />
         </div>
 
-        <div class="col-md-4">
-            <label class="form-label mb-1">Type</label>
-            <input class="form-control" list="transactionTypeOptions" placeholder="e.g. Deposit" @bind="formModel.Type" />
-            <datalist id="transactionTypeOptions">
-                <option value="Deposit" />
-                <option value="Refund" />
-                <option value="TopUp" />
-                <option value="Withdrawal" />
-                <option value="Penalty" />
-            </datalist>
-        </div>
-        <div class="col-md-4">
+        <div class="col-md-3">
             <label class="form-label mb-1">Payment Method</label>
-            <input class="form-control" list="paymentMethodOptions" placeholder="e.g. Card" @bind="formModel.PaymentMethod" />
-            <datalist id="paymentMethodOptions">
-                <option value="Card" />
-                <option value="Cash" />
-                <option value="Wallet" />
-                <option value="Bank" />
-            </datalist>
+            <select class="form-select" @bind="formModel.PaymentMethod">
+                @foreach (var p in DbValues.PaymentMethods)
+                {
+                    <option value="@p">@p</option>
+                }
+            </select>
         </div>
-        <div class="col-md-4 d-flex align-items-end gap-2">
+        <div class="col-md-3">
+            <label class="form-label mb-1">Date</label>
+            <input type="datetime-local" class="form-control" @bind="formModel.TransactionDateTime" />
+        </div>
+        <div class="col-md-3 d-flex align-items-end gap-2">
             <button class="btn btn-primary w-100" @onclick="Save">
                 @(editingId == null ? "Add" : "Update")
             </button>
@@ -68,6 +70,10 @@
             {
                 <button class="btn btn-secondary" @onclick="ClearForm">Cancel</button>
             }
+        </div>
+        <div class="col-12 small text-muted">
+            Use this form mainly for top-ups. Deposit charges and refunds are created automatically when a loan is made or returned on the Loans page.
+            The customer's balance is recalculated by the database after every change.
         </div>
     </div>
 </div>
@@ -101,12 +107,12 @@
                 <td>@(t.CUSTOMER != null ? $"{t.CUSTOMER.FirstName} {t.CUSTOMER.LastName}" : $"ID: {t.CustomerID}")</td>
                 <td>@(t.LoanID.HasValue ? $"#{t.LoanID}" : "-")</td>
                 <td>@t.TransactionDateTime.ToString("dd.MM.yyyy HH:mm")</td>
-                <td>@t.Amount.ToString("N2")</td>
-                <td><span class="status-badge @GetTypeBadgeClass(t.Type)">@t.Type</span></td>
+                <td>@((t.Type == "deposit charge" ? "-" : "+") + t.Amount.ToString("N2"))</td>
+                <td><span class="status-badge @DbValues.Badge(t.Type)">@t.Type</span></td>
                 <td>@t.PaymentMethod</td>
                 <td>
                     <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(t)">Edit</button>
-                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(t.TransactionID)">Delete</button>
+                    <button class="btn btn-sm btn-danger" @onclick="() => Delete(t)">Delete</button>
                 </td>
             </tr>
         }
@@ -117,25 +123,35 @@
     private List<DEPOSIT_TRANSACTION> transactions = new();
     private List<CUSTOMER> customers = new();
     private List<LOAN> loans = new();
-    private DEPOSIT_TRANSACTION formModel = new() { Type = "Deposit", PaymentMethod = "Card" };
+    private DEPOSIT_TRANSACTION formModel = NewTransaction();
     private int? editingId = null;
     private string searchText = "";
     private string? message;
     private bool isError = false;
 
+    private static DEPOSIT_TRANSACTION NewTransaction() => new()
+    {
+        Type = "top-up",
+        PaymentMethod = "card",
+        TransactionDateTime = DateTime.Now
+    };
+
+    // a charge or refund belongs to a loan of the same customer
+    private IEnumerable<LOAN> CustomerLoans => loans.Where(l => l.CustomerID == formModel.CustomerID);
+
     protected override void OnInitialized()
     {
-        LoadLookups();
+        LoadDropdowns();
         LoadList();
     }
 
-    private void LoadLookups()
+    private void LoadDropdowns()
     {
         try
         {
             using var db = new EcoLoopDBEntities();
-            customers = db.CUSTOMERs.OrderBy(c => c.FirstName).ToList();
-            loans = db.LOANs.Include(l => l.CUSTOMER).OrderByDescending(l => l.LoanID).ToList();
+            customers = db.CUSTOMERs.OrderBy(c => c.FirstName).ThenBy(c => c.LastName).ToList();
+            loans = db.LOANs.OrderByDescending(l => l.LoanID).ToList();
         }
         catch (Exception ex)
         {
@@ -151,14 +167,13 @@
 
             var query = db.DEPOSIT_TRANSACTION
                 .Include(t => t.CUSTOMER)
-                .Include(t => t.LOAN)
                 .AsQueryable();
 
             if (!string.IsNullOrWhiteSpace(searchText))
             {
                 var term = searchText.Trim();
                 query = query.Where(t =>
-                    ((t.CUSTOMER.FirstName ?? "") + " " + (t.CUSTOMER.LastName ?? "")).Contains(term) ||
+                    (t.CUSTOMER.FirstName + " " + t.CUSTOMER.LastName).Contains(term) ||
                     t.Type.Contains(term) ||
                     t.PaymentMethod.Contains(term));
             }
@@ -171,18 +186,43 @@
         }
     }
 
+    private void OnCustomerChanged()
+    {
+        formModel.LoanID = null;
+    }
+
+    private void OnTypeChanged()
+    {
+        // a top-up is paid by card or cash; charges and refunds move money inside the balance
+        if (formModel.Type == "top-up")
+        {
+            formModel.LoanID = null;
+            if (formModel.PaymentMethod == "balance") formModel.PaymentMethod = "card";
+        }
+        else
+        {
+            formModel.PaymentMethod = "balance";
+        }
+    }
+
     private void Save()
     {
-        if (formModel.CustomerID <= 0)
+        if (formModel.CustomerID == 0)
         {
             message = "Please select a customer.";
             isError = true;
             return;
         }
-
-        if (string.IsNullOrWhiteSpace(formModel.Type) || string.IsNullOrWhiteSpace(formModel.PaymentMethod))
+        if (formModel.Amount <= 0)
         {
-            message = "Please fill in Type and Payment Method.";
+            message = "The amount must be greater than zero.";
+            isError = true;
+            return;
+        }
+        if (formModel.Type == "top-up") formModel.LoanID = null;
+        if (formModel.Type != "top-up" && formModel.LoanID == null)
+        {
+            message = "A deposit charge or refund must belong to a loan of this customer.";
             isError = true;
             return;
         }
@@ -190,36 +230,32 @@
         try
         {
             using var db = new EcoLoopDBEntities();
-            var cleanType = formModel.Type.Trim();
-            var cleanPaymentMethod = formModel.PaymentMethod.Trim();
+            var date = formModel.TransactionDateTime == default ? DateTime.Now : formModel.TransactionDateTime;
 
             if (editingId == null)
             {
-                formModel.Type = cleanType;
-                formModel.PaymentMethod = cleanPaymentMethod;
-                formModel.TransactionDateTime = DateTime.Now;
+                formModel.TransactionDateTime = date;
                 formModel.ModifiedAt = DateTime.Now;
                 db.DEPOSIT_TRANSACTION.Add(formModel);
                 db.SaveChanges();
-                ShowInfo("New deposit transaction added successfully.");
+                ShowInfo("New deposit transaction added successfully. The balance was updated.");
             }
             else
             {
-                var existing = db.DEPOSIT_TRANSACTION.FirstOrDefault(t => t.TransactionID == editingId);
+                var existing = db.DEPOSIT_TRANSACTION.Find(editingId);
                 if (existing != null)
                 {
-                    existing.CustomerID = formModel.CustomerID;
-                    existing.LoanID = formModel.LoanID;
                     existing.Amount = formModel.Amount;
-                    existing.Type = cleanType;
-                    existing.PaymentMethod = cleanPaymentMethod;
+                    existing.PaymentMethod = formModel.PaymentMethod;
+                    existing.TransactionDateTime = date;
                     existing.ModifiedAt = DateTime.Now;
                     db.SaveChanges();
-                    ShowInfo("Deposit transaction updated successfully.");
+                    ShowInfo("Deposit transaction updated successfully. The balance was updated.");
                 }
             }
 
             ClearForm();
+            LoadDropdowns();
             LoadList();
         }
         catch (Exception ex)
@@ -237,21 +273,27 @@
             LoanID = t.LoanID,
             Amount = t.Amount,
             Type = t.Type,
-            PaymentMethod = t.PaymentMethod
+            PaymentMethod = t.PaymentMethod,
+            TransactionDateTime = t.TransactionDateTime
         };
     }
 
-    private void Delete(int id)
+    private async Task Delete(DEPOSIT_TRANSACTION t)
     {
+        bool ok = await JS.InvokeAsync<bool>("confirm",
+            $"Delete transaction #{t.TransactionID} ({t.Type}, {t.Amount:N2} TL)? The customer's balance will be recalculated.");
+        if (!ok) return;
+
         try
         {
             using var db = new EcoLoopDBEntities();
-            var item = db.DEPOSIT_TRANSACTION.FirstOrDefault(t => t.TransactionID == id);
+            var item = db.DEPOSIT_TRANSACTION.Find(t.TransactionID);
             if (item != null)
             {
                 db.DEPOSIT_TRANSACTION.Remove(item);
                 db.SaveChanges();
                 ShowInfo("Deposit transaction deleted successfully.");
+                LoadDropdowns();
                 LoadList();
             }
         }
@@ -270,7 +312,7 @@
     private void ClearForm()
     {
         editingId = null;
-        formModel = new DEPOSIT_TRANSACTION { Type = "Deposit", PaymentMethod = "Card" };
+        formModel = NewTransaction();
     }
 
     private void ShowInfo(string text)
@@ -281,16 +323,7 @@
 
     private void ShowError(Exception ex)
     {
-        message = ex.InnerException?.InnerException?.Message ?? ex.InnerException?.Message ?? ex.Message;
+        message = DbValues.ErrorText(ex);
         isError = true;
     }
-
-    private static string GetTypeBadgeClass(string? type) => (type ?? "").Trim().ToLowerInvariant() switch
-    {
-        "deposit" or "topup" or "top-up" => "status-success",
-        "refund" => "status-warning",
-        "withdrawal" => "status-active",
-        "penalty" or "forfeit" => "status-danger",
-        _ => "status-neutral"
-    };
 }

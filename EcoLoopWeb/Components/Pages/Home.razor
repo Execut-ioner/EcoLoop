@@ -18,7 +18,7 @@
 else
 {
     <!-- Summary KPI Cards -->
-    <div class="row g-3 mb-4">
+    <div class="row g-3 mb-3">
         <div class="col-sm-6 col-xl-3">
             <div class="card kpi-card kpi-card-customers h-100">
                 <div class="card-body">
@@ -31,7 +31,7 @@ else
         <div class="col-sm-6 col-xl-3">
             <div class="card kpi-card kpi-card-loans h-100">
                 <div class="card-body">
-                    <div class="kpi-label">Active Loans</div>
+                    <div class="kpi-label">Active Loans (open + overdue)</div>
                     <div class="kpi-value">@activeLoans</div>
                     <a class="kpi-link" href="loans">Manage Loans &rarr;</a>
                 </div>
@@ -40,8 +40,8 @@ else
         <div class="col-sm-6 col-xl-3">
             <div class="card kpi-card kpi-card-deposits h-100">
                 <div class="card-body">
-                    <div class="kpi-label">Total Deposit Balance</div>
-                    <div class="kpi-value">@totalDepositBalance.ToString("N2")</div>
+                    <div class="kpi-label">Deposits Held (TL)</div>
+                    <div class="kpi-value">@depositsHeld.ToString("N2")</div>
                     <a class="kpi-link" href="deposit-transactions">View Transactions &rarr;</a>
                 </div>
             </div>
@@ -52,6 +52,100 @@ else
                     <div class="kpi-label">Total Containers</div>
                     <div class="kpi-value">@totalContainers</div>
                     <a class="kpi-link" href="containers">Manage Containers &rarr;</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Statistics (C9) -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-xl-3">
+            <div class="card h-100"><div class="card-body py-3">
+                <div class="kpi-label">Return Rate</div>
+                <div class="fs-4 fw-bold">@returnRate.ToString("N0")%</div>
+                <div class="small text-muted">returned / finished loans</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="card h-100"><div class="card-body py-3">
+                <div class="kpi-label">Average Loan Duration</div>
+                <div class="fs-4 fw-bold">@avgLoanDays.ToString("N1") days</div>
+                <div class="small text-muted">of returned loans</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="card h-100"><div class="card-body py-3">
+                <div class="kpi-label">Overdue Now</div>
+                <div class="fs-4 fw-bold">@overdueCount</div>
+                <div class="small text-muted">past the 14-day due date</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="card h-100"><div class="card-body py-3">
+                <div class="kpi-label">Customer Balances</div>
+                <div class="fs-4 fw-bold">@totalDepositBalance.ToString("N2") TL</div>
+                <div class="small text-muted">sum of all deposit balances</div>
+            </div></div>
+        </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="row g-3 mb-4">
+        <div class="col-lg-7">
+            <div class="card h-100">
+                <div class="card-header eco-card-header d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0 fw-semibold">Loans per Month (last 6 months)</h6>
+                    <span class="small text-muted">
+                        <span class="eco-legend" style="background:#1f6845"></span>returned
+                        <span class="eco-legend ms-2" style="background:#7dbb98"></span>other
+                    </span>
+                </div>
+                <div class="card-body">
+                    <div class="eco-chart">
+                        @foreach (var m in monthly)
+                        {
+                            var total = m.Loans;
+                            var h = maxMonthly > 0 ? total * 100.0 / maxMonthly : 0;
+                            var hr = total > 0 ? m.Returned * 100.0 / total : 0;
+                            <div class="eco-chart-col" title="@m.Label: @m.Loans loans, @m.Returned returned">
+                                <div class="eco-chart-value">@total</div>
+                                <div class="eco-chart-track">
+                                    <div class="eco-chart-bar" style="height:@(h.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%">
+                                        <div class="eco-chart-bar-returned" style="height:@(hr.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></div>
+                                    </div>
+                                </div>
+                                <div class="eco-chart-label">@m.Label</div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card h-100">
+                <div class="card-header eco-card-header d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0 fw-semibold">Available Stock per Business</h6>
+                    <span class="text-muted small">from BUSINESS_STOCK view</span>
+                </div>
+                <div class="card-body">
+                    @if (stock.Count == 0)
+                    {
+                        <div class="text-center text-muted py-3">No partner businesses yet.</div>
+                    }
+                    @foreach (var s in stock)
+                    {
+                        var w = maxStock > 0 ? s.AvailableStock * 100.0 / maxStock : 0;
+                        <div class="mb-2">
+                            <div class="d-flex justify-content-between small">
+                                <span>@s.BusinessName</span>
+                                <span class="fw-semibold">@s.AvailableStock</span>
+                            </div>
+                            <div class="progress" style="height: 10px;">
+                                <div class="progress-bar eco-progress-bar" style="width:@(w.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></div>
+                            </div>
+                        </div>
+                    }
                 </div>
             </div>
         </div>
@@ -87,7 +181,7 @@ else
                                 {
                                     <tr>
                                         <td class="ps-3">
-                                            <span class="status-badge @GetStatusBadgeClass(item.Status)">@item.Status</span>
+                                            <span class="status-badge @DbValues.Badge(item.Status)">@item.Status</span>
                                         </td>
                                         <td class="text-end fw-semibold">@item.Count</td>
                                         <td class="text-end pe-3">@item.TotalDeposit.ToString("N2")</td>
@@ -129,7 +223,7 @@ else
                                     var pct = totalContainers > 0 ? (int)Math.Round(item.Count * 100.0 / totalContainers) : 0;
                                     <tr>
                                         <td class="ps-3">
-                                            <span class="status-badge @GetStatusBadgeClass(item.Status)">@item.Status</span>
+                                            <span class="status-badge @DbValues.Badge(item.Status)">@item.Status</span>
                                         </td>
                                         <td class="text-end fw-semibold">@item.Count</td>
                                         <td class="pe-3">
@@ -189,7 +283,7 @@ else
                                     <td>@l.BorrowDateTime.ToString("dd.MM.yyyy HH:mm")</td>
                                     <td>@l.DepositAmount.ToString("N2")</td>
                                     <td class="pe-3">
-                                        <span class="status-badge @GetStatusBadgeClass(l.Status)">@l.Status</span>
+                                        <span class="status-badge @DbValues.Badge(l.Status)">@l.Status</span>
                                     </td>
                                 </tr>
                             }
@@ -205,12 +299,20 @@ else
     private int totalCustomers;
     private int activeLoans;
     private int totalLoans;
+    private int overdueCount;
     private decimal totalDepositBalance;
+    private decimal depositsHeld;
+    private double returnRate;
+    private double avgLoanDays;
     private int totalContainers;
     private int totalPartnerBusinesses;
 
     private List<LoanStatusSummary> loansByStatus = new();
     private List<ContainerStatusSummary> containersByStatus = new();
+    private List<MonthSummary> monthly = new();
+    private int maxMonthly;
+    private List<StockSummary> stock = new();
+    private int maxStock;
     private List<LOAN> recentLoans = new();
     private string? errorMessage;
 
@@ -219,6 +321,7 @@ else
         LoadDashboard();
     }
 
+    // All statistics are aggregate queries that run on the database (C9).
     private void LoadDashboard()
     {
         try
@@ -228,10 +331,22 @@ else
 
             totalCustomers = db.CUSTOMERs.Count();
             totalLoans = db.LOANs.Count();
-            activeLoans = db.LOANs.Count(l => l.Status == "Active");
+            activeLoans = db.LOANs.Count(l => l.Status == "open" || l.Status == "overdue");
+            depositsHeld = db.LOANs
+                .Where(l => l.Status == "open" || l.Status == "overdue")
+                .Sum(l => (decimal?)l.DepositAmount) ?? 0m;
             totalDepositBalance = db.CUSTOMERs.Sum(c => (decimal?)c.DepositBalance) ?? 0m;
             totalContainers = db.CONTAINERs.Count();
             totalPartnerBusinesses = db.PARTNER_BUSINESS.Count();
+            overdueCount = db.OVERDUE_LOANS.Count();
+
+            int returned = db.LOANs.Count(l => l.Status == "returned");
+            int lost = db.LOANs.Count(l => l.Status == "lost");
+            returnRate = returned + lost > 0 ? returned * 100.0 / (returned + lost) : 0;
+            avgLoanDays = db.LOANs
+                .Where(l => l.Status == "returned" && l.ReturnDateTime != null)
+                .Select(l => (double?)DbFunctions.DiffHours(l.BorrowDateTime, l.ReturnDateTime))
+                .Average() / 24.0 ?? 0;
 
             loansByStatus = db.LOANs
                 .GroupBy(l => l.Status)
@@ -254,6 +369,39 @@ else
                 .OrderByDescending(x => x.Count)
                 .ToList();
 
+            // loans per month: GROUP BY year and month on the database, empty months filled with 0
+            var firstMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(-5);
+            var counts = db.LOANs
+                .Where(l => l.BorrowDateTime >= firstMonth)
+                .GroupBy(l => new { l.BorrowDateTime.Year, l.BorrowDateTime.Month })
+                .Select(g => new
+                {
+                    g.Key.Year,
+                    g.Key.Month,
+                    Loans = g.Count(),
+                    Returned = g.Count(l => l.Status == "returned")
+                })
+                .ToList();
+
+            monthly = Enumerable.Range(0, 6).Select(i =>
+            {
+                var m = firstMonth.AddMonths(i);
+                var row = counts.FirstOrDefault(c => c.Year == m.Year && c.Month == m.Month);
+                return new MonthSummary
+                {
+                    Label = m.ToString("MMM yy", System.Globalization.CultureInfo.InvariantCulture),
+                    Loans = row?.Loans ?? 0,
+                    Returned = row?.Returned ?? 0
+                };
+            }).ToList();
+            maxMonthly = monthly.Max(m => m.Loans);
+
+            stock = db.BUSINESS_STOCK
+                .OrderByDescending(s => s.AvailableStock)
+                .Select(s => new StockSummary { BusinessName = s.BusinessName, AvailableStock = s.AvailableStock ?? 0 })
+                .ToList();
+            maxStock = stock.Count > 0 ? stock.Max(s => s.AvailableStock) : 0;
+
             recentLoans = db.LOANs
                 .Include(l => l.CUSTOMER)
                 .Include(l => l.CONTAINER)
@@ -264,19 +412,9 @@ else
         }
         catch (Exception ex)
         {
-            errorMessage = ex.InnerException?.InnerException?.Message ?? ex.InnerException?.Message ?? ex.Message;
+            errorMessage = DbValues.ErrorText(ex);
         }
     }
-
-    private static string GetStatusBadgeClass(string? status) => (status ?? "").Trim().ToLowerInvariant() switch
-    {
-        "active" or "inuse" or "in use" => "status-active",
-        "returned" or "available" or "good" => "status-success",
-        "washing" or "pending" => "status-warning",
-        "overdue" or "damaged" or "lost" => "status-danger",
-        "retired" => "status-neutral",
-        _ => "status-neutral"
-    };
 
     private class LoanStatusSummary
     {
@@ -289,5 +427,18 @@ else
     {
         public string Status { get; set; } = "";
         public int Count { get; set; }
+    }
+
+    private class MonthSummary
+    {
+        public string Label { get; set; } = "";
+        public int Loans { get; set; }
+        public int Returned { get; set; }
+    }
+
+    private class StockSummary
+    {
+        public string BusinessName { get; set; } = "";
+        public int AvailableStock { get; set; }
     }
 }
