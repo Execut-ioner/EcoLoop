@@ -270,7 +270,8 @@
             if (!string.IsNullOrWhiteSpace(searchText))
             {
                 var term = searchText.Trim();
-                // TryParse checks if the search text is a number
+                // TryParse checks if the search text is a number; if it is, the number is put into id
+                // ("out" = the method gives a second result back through this variable)
                 int id;
                 if (int.TryParse(term, out id))
                 {

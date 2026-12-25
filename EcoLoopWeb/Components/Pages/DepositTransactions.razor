@@ -198,6 +198,7 @@
     }
 
     // only the loans of the selected customer
+    // (this Where runs on the list in memory, it does not go to the database)
     private List<LOAN> CustomerLoans()
     {
         return loans.Where(l => l.CustomerID == formModel.CustomerID).ToList();

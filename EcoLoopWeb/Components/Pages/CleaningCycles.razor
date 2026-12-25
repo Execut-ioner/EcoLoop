@@ -387,6 +387,7 @@
             Result = c.Result
         };
         // the dropdown has only containers in washing: add the container of this cycle so the form can show it
+        // (this Any runs on the list in memory: "is the container already in the list?")
         if (!containers.Any(x => x.ContainerID == c.ContainerID) && c.CONTAINER != null)
             containers.Add(c.CONTAINER);
     }

@@ -357,6 +357,8 @@ else
             using var db = new EcoLoopDBEntities();
 
             // start the query; Include = JOIN: also read the customer, the container and the two businesses of each loan
+            // (LOAN has two foreign keys to PARTNER_BUSINESS; Entity Framework named them
+            //  PARTNER_BUSINESS = the issue business and PARTNER_BUSINESS1 = the return business)
             var query = db.LOANs
                 .Include(l => l.CUSTOMER)
                 .Include(l => l.CONTAINER)

@@ -322,7 +322,8 @@
                 container.ModifiedAt = DateTime.Now;
             }
 
-            // 2. delete the loans of this business (issued or returned here)
+            // 2. delete the loans of this business (issued or returned here);
+            //    the deposit transactions of these loans are deleted by ON DELETE CASCADE
             var loans = db.LOANs
                 .Where(l => l.IssueBusinessID == b.BusinessID || l.ReturnBusinessID == b.BusinessID)
                 .ToList();
