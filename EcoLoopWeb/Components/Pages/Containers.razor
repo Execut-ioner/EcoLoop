@@ -1,3 +1,45 @@
+@*
+    Containers page (function F4 of our proposal).
+    A container is a cup or a food box (specialization): the common columns are in the CONTAINER table,
+    the special columns are in the CUP or FOOD_BOX table. This page saves both rows together.
+    Deleting a container also deletes its loans and cleaning cycles (ON DELETE CASCADE, C8).
+
+    @page        : the address of the page (/containers)
+    @rendermode  : InteractiveServer = the buttons run the C# code below without reloading the page
+    @using       : EcoLoopData has the Entity Framework classes (CONTAINER, CUP, FOOD_BOX ...) and the EcoLoopDBEntities context;
+                   System.Data.Entity is needed for Include (JOIN)
+    @inject      : JS lets the C# code call JavaScript (we use it for the "are you sure?" box before a delete)
+    @bind        : connects an input of the form to a C# field (typing in the input changes the field)
+    @onclick     : the C# method that runs when the button is clicked
+
+    LINQ / Entity Framework in this file and the SQL that runs on the database:
+      Where                               -> WHERE
+      OrderBy / OrderByDescending         -> ORDER BY (Descending = DESC)
+      Include                             -> JOIN (also reads the related row, for example the customer of a loan)
+      Contains                            -> LIKE '%text%'
+      Find(id)                            -> WHERE primary key = id (NULL if there is no such row)
+      FirstOrDefault                      -> the first row that fits (NULL if there is none)
+      ToList                              -> runs the query on the database and brings the rows
+      Add + SaveChanges                   -> INSERT
+      change a field + SaveChanges        -> UPDATE
+      Remove + SaveChanges                -> DELETE
+
+    Signs used in this file:
+      @name  or  @( ... )                 : writes the value of a C# field or expression into the HTML
+      @if, @foreach                       : C# if and loop inside the HTML (for example one <tr> for every row)
+      c => c.Name                         : lambda = a small function: "for each row c, use c.Name"
+      () => Delete(c)                     : a lambda without a parameter: "when the button is clicked, call Delete(c)"
+      a ? b : c                           : short if-else: the value is b if a is true, otherwise c
+      $"Loan {id}"                        : a text with the value of a variable inside it
+      int?  DateTime?  string?            : a type with ? can also be NULL (empty)
+      var                                 : the compiler finds the type from the right side
+      new()                               : creates an empty object of the type on the left (for example an empty list)
+      using var db                        : the database connection is closed automatically when the method ends
+      async / await                       : the method waits for the answer of the browser (JavaScript) before it continues
+      try / catch                         : if the database gives an error, the catch part runs and shows the message
+
+    First part: HTML (form, search box, table).  Second part (@code): C# with Entity Framework and LINQ.
+*@
 @page "/containers"
 @rendermode InteractiveServer
 @using EcoLoopData
@@ -6,6 +48,7 @@
 
 <h3>Container Management</h3>
 
+<!-- Success (green) or error (red) message of the last action -->
 @if (!string.IsNullOrEmpty(message))
 {
     <div class="alert @(isError ? "alert-danger" : "alert-success")">@message</div>
@@ -13,10 +56,12 @@
 
 <!-- Create / Edit Form -->
 <div class="card p-3 mb-4">
+    <!-- Title of the form: "Add" in add mode, "Edit" when a row is being edited -->
     <h5>@(editingId == null ? "Add New Container" : $"Edit Container (ID: {editingId})")</h5>
     <div class="row g-2">
         <div class="col-md-2">
             <label class="form-label mb-1">Container Type</label>
+            <!-- Dropdown list with the values that the CHECK constraint of this column allows (lists in DbValues.cs) -->
             <select class="form-select" @bind="formModel.ContainerType" disabled="@(editingId != null)">
                 @foreach (var t in DbValues.ContainerTypes)
                 {
@@ -44,6 +89,7 @@
         </div>
         <div class="col-md-3">
             <label class="form-label mb-1">Status</label>
+            <!-- Dropdown list with the values that the CHECK constraint of this column allows (lists in DbValues.cs) -->
             <select class="form-select" @bind="formModel.Status">
                 @foreach (var s in DbValues.ContainerStatuses)
                 {
@@ -78,6 +124,7 @@
 
         <div class="col-md-4">
             <label class="form-label mb-1">Partner Business (only when status is "at business")</label>
+            <!-- Dropdown list of the partner businesses in the database: the user picks one, no ID is typed (foreign key) -->
             <select class="form-select" @bind="formModel.BusinessID" disabled="@(formModel.Status != "at business")">
                 <option value="">-- None --</option>
                 @foreach (var b in businesses)
@@ -87,6 +134,7 @@
             </select>
         </div>
         <div class="col-md-3 d-flex align-items-end gap-2">
+            <!-- One button for two jobs: Add inserts a new record, Update saves the edited one -->
             <button class="btn btn-primary w-100" @onclick="Save">
                 @(editingId == null ? "Add" : "Update")
             </button>
@@ -124,6 +172,7 @@
         </tr>
     </thead>
     <tbody>
+        <!-- One table row for every record in the list -->
         @foreach (var c in containers)
         {
             <tr>
@@ -136,6 +185,7 @@
                 <td><span class="status-badge @DbValues.Badge(c.Status)">@c.Status</span></td>
                 <td>@(c.PARTNER_BUSINESS != null ? c.PARTNER_BUSINESS.Name : "-")</td>
                 <td>
+                    <!-- Edit copies this row into the form above; Delete removes the row -->
                     <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(c)">Edit</button>
                     <button class="btn btn-sm btn-danger" @onclick="() => Delete(c)">Delete</button>
                 </td>
@@ -145,6 +195,15 @@
 </table>
 
 @code {
+    // ---- data of the page ----
+    // containers : rows of the table
+    // businesses : options of the Partner Business dropdown list
+    // formModel  : the container in the form (the inputs are connected to it with @bind)
+    // hasLid     : CUP part of the form
+    // compartmentCount, isMicrowaveSafe : FOOD_BOX part of the form
+    // editingId  : null = the form adds a new container; a number = it edits the container with that ID
+    // searchText : text of the search box
+    // message    : text shown at the top of the page; isError = true makes it red
     private List<CONTAINER> containers = new();
     private List<PARTNER_BUSINESS> businesses = new();
     private CONTAINER formModel = NewContainer();
@@ -168,40 +227,50 @@
         };
     }
 
+    // Runs once when the page opens.
     protected override void OnInitialized()
     {
         LoadBusinesses();
         LoadList();
     }
 
+    // SELECT: reads the options of the Partner Business dropdown list.
     private void LoadBusinesses()
     {
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // all partner businesses, ordered by name
             businesses = db.PARTNER_BUSINESS.OrderBy(b => b.Name).ToList();
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // SELECT: reads the rows of the table from the database (uses the search box).
     private void LoadList()
     {
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
 
+            // start the query; Include = JOIN: it also reads the related rows (their names are shown in the table)
             var query = db.CONTAINERs
                 .Include(c => c.PARTNER_BUSINESS)
                 .Include(c => c.CUP)
                 .Include(c => c.FOOD_BOX)
                 .AsQueryable();
 
+            // the search box is not empty: add a WHERE filter (Contains = LIKE '%text%')
             if (!string.IsNullOrWhiteSpace(searchText))
             {
                 var term = searchText.Trim();
+                // TryParse checks if the search text is a number
                 int id;
                 if (int.TryParse(term, out id))
                 {
@@ -218,10 +287,12 @@
                 }
             }
 
+            // newest first (ORDER BY ... DESC); ToList() runs the query on the database
             containers = query.OrderByDescending(c => c.ContainerID).ToList();
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
@@ -245,8 +316,10 @@
         return "-";
     }
 
+    // Add / Update button: INSERTs a new row, or UPDATEs the row that is being edited.
     private void Save()
     {
+        // check the form before going to the database
         if (string.IsNullOrWhiteSpace(formModel.Material))
         {
             message = "Please fill in the material.";
@@ -274,15 +347,19 @@
 
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // the same time is written to ModifiedAt of every row that changes
             var now = DateTime.Now;
             // only a container "at business" has a business (CHECK in CONTAINER)
             int? businessId = null;
             if (formModel.Status == "at business")
                 businessId = formModel.BusinessID;
 
+            // add mode: INSERT a new row
             if (editingId == null)
             {
+                // add mode: the new CONTAINER row, filled from the form
                 var container = new CONTAINER
                 {
                     ContainerType = formModel.ContainerType,
@@ -301,12 +378,14 @@
                 else
                     container.FOOD_BOX = new FOOD_BOX { CompartmentCount = compartmentCount, IsMicrowaveSafe = isMicrowaveSafe, ModifiedAt = now };
 
+                // INSERT: Add puts the container (with its CUP or FOOD_BOX row) in the context, SaveChanges writes both rows
                 db.CONTAINERs.Add(container);
                 db.SaveChanges();
                 ShowInfo("New container added successfully.");
             }
             else
             {
+                // edit mode: read the container together with its CUP / FOOD_BOX row, then change the fields
                 var existing = db.CONTAINERs
                     .Include(c => c.CUP)
                     .Include(c => c.FOOD_BOX)
@@ -335,23 +414,29 @@
                         existing.FOOD_BOX.ModifiedAt = now;
                     }
 
+                    // SaveChanges writes the changes to the database
                     db.SaveChanges();
                     ShowInfo("Container updated successfully.");
                 }
             }
 
+            // empty the form and read the table again
             ClearForm();
             LoadList();
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // Edit button of a row: copies the values of the row into the form.
     private void SelectForEdit(CONTAINER c)
     {
+        // remember which row is edited: the form is now in edit mode
         editingId = c.ContainerID;
+        // the form gets a copy of the row; the table changes only when Update is clicked
         formModel = new CONTAINER
         {
             ContainerType = c.ContainerType,
@@ -361,6 +446,7 @@
             Status = c.Status,
             BusinessID = c.BusinessID
         };
+        // CUP / FOOD_BOX part of the form: default values first, then the values of this container
         hasLid = true;
         compartmentCount = 1;
         isMicrowaveSafe = false;
@@ -379,16 +465,20 @@
     // are deleted by ON DELETE CASCADE.
     private async Task Delete(CONTAINER c)
     {
+        // ask "are you sure?" with the confirm box of the browser (a JavaScript function); if the answer is no, stop
         bool ok = await JS.InvokeAsync<bool>("confirm",
             $"Delete container #{c.ContainerID}? Its loans, cleaning cycles and {c.ContainerType} details will also be deleted.");
         if (!ok) return;
 
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // find the row by its primary key
             var item = db.CONTAINERs.Find(c.ContainerID);
             if (item != null)
             {
+                // DELETE: Remove marks the row, SaveChanges deletes it from the database
                 db.CONTAINERs.Remove(item);
                 db.SaveChanges();
                 ShowInfo("Container deleted successfully.");
@@ -397,16 +487,19 @@
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // Clear button: empties the search box and shows all rows again.
     private void ClearSearch()
     {
         searchText = "";
         LoadList();
     }
 
+    // Empties the form and goes back to add mode.
     private void ClearForm()
     {
         editingId = null;
@@ -416,12 +509,14 @@
         isMicrowaveSafe = false;
     }
 
+    // Shows a green success message at the top of the page.
     private void ShowInfo(string text)
     {
         message = text;
         isError = false;
     }
 
+    // Shows a red error message; ErrorText finds the real database message (CHECK, trigger ...).
     private void ShowError(Exception ex)
     {
         message = DbValues.ErrorText(ex);

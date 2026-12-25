@@ -1,3 +1,44 @@
+@*
+    Cleaning Cycles page (function F7 of our proposal).
+    Records the washing of a container. After a cycle with the result "passed" the container
+    can be sent to a partner business, where it can be lent again (C6).
+
+    @page        : the address of the page (/cleaning-cycles)
+    @rendermode  : InteractiveServer = the buttons run the C# code below without reloading the page
+    @using       : EcoLoopData has the Entity Framework classes (CLEANING_CYCLE, CONTAINER ...) and the EcoLoopDBEntities context;
+                   System.Data.Entity is needed for Include (JOIN)
+    @inject      : JS lets the C# code call JavaScript (we use it for the "are you sure?" box before a delete)
+    @bind        : connects an input of the form to a C# field (typing in the input changes the field)
+    @onclick     : the C# method that runs when the button is clicked
+
+    LINQ / Entity Framework in this file and the SQL that runs on the database:
+      Where                               -> WHERE
+      OrderBy / OrderByDescending         -> ORDER BY (Descending = DESC)
+      Include                             -> JOIN (also reads the related row, for example the customer of a loan)
+      Contains                            -> LIKE '%text%'
+      Find(id)                            -> WHERE primary key = id (NULL if there is no such row)
+      ToList                              -> runs the query on the database and brings the rows
+      Add + SaveChanges                   -> INSERT
+      change a field + SaveChanges        -> UPDATE
+      Remove + SaveChanges                -> DELETE
+      BeginTransaction ... Commit         -> BEGIN TRANSACTION ... COMMIT (all changes are saved, or none)
+
+    Signs used in this file:
+      @name  or  @( ... )                 : writes the value of a C# field or expression into the HTML
+      @if, @foreach                       : C# if and loop inside the HTML (for example one <tr> for every row)
+      c => c.Name                         : lambda = a small function: "for each row c, use c.Name"
+      () => Delete(c)                     : a lambda without a parameter: "when the button is clicked, call Delete(c)"
+      a ? b : c                           : short if-else: the value is b if a is true, otherwise c
+      $"Loan {id}"                        : a text with the value of a variable inside it
+      int?  DateTime?  string?            : a type with ? can also be NULL (empty)
+      var                                 : the compiler finds the type from the right side
+      new()                               : creates an empty object of the type on the left (for example an empty list)
+      using var db                        : the database connection is closed automatically when the method ends
+      async / await                       : the method waits for the answer of the browser (JavaScript) before it continues
+      try / catch                         : if the database gives an error, the catch part runs and shows the message
+
+    First part: HTML (form, search box, table).  Second part (@code): C# with Entity Framework and LINQ.
+*@
 @page "/cleaning-cycles"
 @rendermode InteractiveServer
 @using EcoLoopData
@@ -6,6 +47,7 @@
 
 <h3>Cleaning Cycle Management</h3>
 
+<!-- Success (green) or error (red) message of the last action -->
 @if (!string.IsNullOrEmpty(message))
 {
     <div class="alert @(isError ? "alert-danger" : "alert-success")">@message</div>
@@ -13,10 +55,12 @@
 
 <!-- Create / Edit Form -->
 <div class="card p-3 mb-4">
+    <!-- Title of the form: "Add" in add mode, "Edit" when a row is being edited -->
     <h5>@(editingId == null ? "Record a Cleaning Cycle" : $"Edit Cleaning Cycle (ID: {editingId})")</h5>
     <div class="row g-2">
         <div class="col-md-4">
             <label class="form-label mb-1">Container (in washing)</label>
+            <!-- Dropdown list of the containers that are in washing (foreign key ContainerID) -->
             <select class="form-select" @bind="formModel.ContainerID" disabled="@(editingId != null)">
                 <option value="0">-- Select Container --</option>
                 @foreach (var c in containers)
@@ -27,6 +71,7 @@
         </div>
         <div class="col-md-5">
             <label class="form-label mb-1">Washing Facility</label>
+            <!-- Dropdown list of the washing facilities in the database (foreign key FacilityID) -->
             <select class="form-select" @bind="formModel.FacilityID">
                 <option value="0">-- Select Facility --</option>
                 @foreach (var f in facilities)
@@ -45,6 +90,7 @@
         </div>
         <div class="col-md-2">
             <label class="form-label mb-1">Result</label>
+            <!-- Dropdown list with the values that the CHECK constraint of this column allows (lists in DbValues.cs) -->
             <select class="form-select" @bind="formModel.Result">
                 @foreach (var r in DbValues.CycleResults)
                 {
@@ -52,10 +98,12 @@
                 }
             </select>
         </div>
+        <!-- Only for a new cycle: the business that gets the container after a passed cycle (C6) -->
         @if (editingId == null)
         {
             <div class="col-md-5">
                 <label class="form-label mb-1">If passed, send the container to (C6)</label>
+                <!-- Dropdown list of the partner businesses in the database: the user picks one, no ID is typed (foreign key) -->
                 <select class="form-select" @bind="targetBusinessId" disabled="@(formModel.Result != "passed")">
                     <option value="0">-- Keep it in washing --</option>
                     @foreach (var b in businesses)
@@ -70,6 +118,7 @@
             <div class="col-md-5"></div>
         }
         <div class="col-md-3 d-flex align-items-end gap-2">
+            <!-- One button for two jobs: Add inserts a new record, Update saves the edited one -->
             <button class="btn btn-primary w-100" @onclick="Save">
                 @(editingId == null ? "Add" : "Update")
             </button>
@@ -104,6 +153,7 @@
         </tr>
     </thead>
     <tbody>
+        <!-- One table row for every record in the list -->
         @foreach (var c in cycles)
         {
             <tr>
@@ -116,6 +166,7 @@
                 <td><span class="status-badge @DbValues.Badge(c.Result)">@c.Result</span></td>
                 <td><span class="status-badge @DbValues.Badge(c.CONTAINER.Status)">@c.CONTAINER.Status</span></td>
                 <td>
+                    <!-- Edit copies this row into the form above; Delete removes the row -->
                     <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(c)">Edit</button>
                     <button class="btn btn-sm btn-danger" @onclick="() => Delete(c)">Delete</button>
                 </td>
@@ -125,6 +176,16 @@
 </table>
 
 @code {
+    // ---- data of the page ----
+    // cycles           : rows of the table
+    // containers       : options of the Container dropdown list (only containers in washing)
+    // facilities       : options of the Washing Facility dropdown list
+    // businesses       : options of the "send the container to" dropdown list
+    // formModel        : the cycle in the form (the inputs are connected to it with @bind)
+    // targetBusinessId : business chosen for the container after a passed cycle (0 = keep it in washing)
+    // editingId        : null = the form adds a new cycle; a number = it edits the cycle with that ID
+    // searchText       : text of the search box
+    // message          : text shown at the top of the page; isError = true makes it red
     private List<CLEANING_CYCLE> cycles = new();
     private List<CONTAINER> containers = new();
     private List<WASHING_FACILITY> facilities = new();
@@ -136,47 +197,57 @@
     private string? message;
     private bool isError = false;
 
+    // An empty cycle for the form: today, 85 degrees, result passed.
     private static CLEANING_CYCLE NewCycle()
     {
         return new CLEANING_CYCLE { CycleDate = DateTime.Today, Temperature = 85, Result = "passed" };
     }
 
+    // Runs once when the page opens.
     protected override void OnInitialized()
     {
         LoadDropdowns();
         LoadList();
     }
 
+    // SELECT: reads the options of the dropdown lists.
     private void LoadDropdowns()
     {
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
             // only containers waiting in washing (new or returned) get a cleaning cycle
             containers = db.CONTAINERs
                 .Where(c => c.Status == "in washing")
                 .OrderBy(c => c.ContainerID)
                 .ToList();
+            // washing facilities and partner businesses, ordered by name
             facilities = db.WASHING_FACILITY.OrderBy(f => f.Name).ToList();
             businesses = db.PARTNER_BUSINESS.OrderBy(b => b.Name).ToList();
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // SELECT: reads the rows of the table from the database (uses the search box).
     private void LoadList()
     {
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
 
+            // start the query; Include = JOIN: it also reads the related rows (their names are shown in the table)
             var query = db.CLEANING_CYCLE
                 .Include(c => c.CONTAINER)
                 .Include(c => c.WASHING_FACILITY)
                 .AsQueryable();
 
+            // the search box is not empty: add a WHERE filter (Contains = LIKE '%text%')
             if (!string.IsNullOrWhiteSpace(searchText))
             {
                 var term = searchText.Trim();
@@ -186,16 +257,20 @@
                     c.CONTAINER.ContainerType.Contains(term));
             }
 
+            // newest first (ORDER BY ... DESC); ToList() runs the query on the database
             cycles = query.OrderByDescending(c => c.CycleID).ToList();
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // Add / Update button: INSERTs a new row, or UPDATEs the row that is being edited.
     private void Save()
     {
+        // check the form before going to the database
         if (formModel.ContainerID == 0 || formModel.FacilityID == 0)
         {
             message = "Please select a container and a washing facility.";
@@ -211,12 +286,15 @@
 
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // the same time is written to ModifiedAt of every row that changes
             var now = DateTime.Now;
-            var date = formModel.CycleDate;
 
+            // add mode: INSERT a new row
             if (editingId == null)
             {
+                // start a transaction: the changes below are saved all together, or none of them is saved
                 using var transaction = db.Database.BeginTransaction();
 
                 // CycleNumber is 1, 2, 3 ... for each container
@@ -229,12 +307,13 @@
                         last = c.CycleNumber;
                 }
 
+                // INSERT the new cycle with the next cycle number
                 db.CLEANING_CYCLE.Add(new CLEANING_CYCLE
                 {
                     ContainerID = formModel.ContainerID,
                     CycleNumber = last + 1,
                     FacilityID = formModel.FacilityID,
-                    CycleDate = date,
+                    CycleDate = formModel.CycleDate,
                     Temperature = formModel.Temperature,
                     Result = formModel.Result,
                     ModifiedAt = now
@@ -246,48 +325,58 @@
                 string extra = "";
                 if (formModel.Result == "passed" && targetBusinessId != 0)
                 {
+                    // UPDATE the container: it now waits at the chosen business
                     var container = db.CONTAINERs.Find(formModel.ContainerID);
                     if (container != null)
                     {
                         container.Status = "at business";
                         container.BusinessID = targetBusinessId;
                         container.ModifiedAt = now;
+                        // UPDATE: SaveChanges writes the changed fields to the database
                         db.SaveChanges();
                         extra = " The container is now at the business and can be lent.";
                     }
                 }
 
+                // no error happened: make all the changes permanent
                 transaction.Commit();
                 ShowInfo($"Cleaning cycle #{last + 1} recorded for container #{formModel.ContainerID}.{extra}");
             }
             else
             {
+                // edit mode: find the row by its primary key, then change its fields
                 var existing = db.CLEANING_CYCLE.Find(editingId);
                 if (existing != null)
                 {
                     existing.FacilityID = formModel.FacilityID;
-                    existing.CycleDate = date;
+                    existing.CycleDate = formModel.CycleDate;
                     existing.Temperature = formModel.Temperature;
                     existing.Result = formModel.Result;
                     existing.ModifiedAt = now;
+                    // UPDATE: SaveChanges writes the changed fields to the database
                     db.SaveChanges();
                     ShowInfo("Cleaning cycle updated successfully.");
                 }
             }
 
+            // empty the form and read the table again
             ClearForm();
             LoadDropdowns();
             LoadList();
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // Edit button of a row: copies the values of the row into the form.
     private void SelectForEdit(CLEANING_CYCLE c)
     {
+        // remember which row is edited: the form is now in edit mode
         editingId = c.CycleID;
+        // the form gets a copy of the row; the table changes only when Update is clicked
         formModel = new CLEANING_CYCLE
         {
             ContainerID = c.ContainerID,
@@ -297,22 +386,28 @@
             Temperature = c.Temperature,
             Result = c.Result
         };
+        // the dropdown has only containers in washing: add the container of this cycle so the form can show it
         if (!containers.Any(x => x.ContainerID == c.ContainerID) && c.CONTAINER != null)
             containers.Add(c.CONTAINER);
     }
 
+    // Delete button of a row: asks to confirm, then DELETEs the row.
     private async Task Delete(CLEANING_CYCLE c)
     {
+        // ask "are you sure?" with the confirm box of the browser (a JavaScript function); if the answer is no, stop
         bool ok = await JS.InvokeAsync<bool>("confirm",
             $"Delete cleaning cycle #{c.CycleNumber} of container #{c.ContainerID}?");
         if (!ok) return;
 
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // find the row by its primary key
             var item = db.CLEANING_CYCLE.Find(c.CycleID);
             if (item != null)
             {
+                // DELETE: Remove marks the row, SaveChanges deletes it from the database
                 db.CLEANING_CYCLE.Remove(item);
                 db.SaveChanges();
                 ShowInfo("Cleaning cycle deleted successfully.");
@@ -322,16 +417,19 @@
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // Clear button: empties the search box and shows all rows again.
     private void ClearSearch()
     {
         searchText = "";
         LoadList();
     }
 
+    // Empties the form and goes back to add mode.
     private void ClearForm()
     {
         editingId = null;
@@ -339,12 +437,14 @@
         targetBusinessId = 0;
     }
 
+    // Shows a green success message at the top of the page.
     private void ShowInfo(string text)
     {
         message = text;
         isError = false;
     }
 
+    // Shows a red error message; ErrorText finds the real database message (CHECK, trigger ...).
     private void ShowError(Exception ex)
     {
         message = DbValues.ErrorText(ex);

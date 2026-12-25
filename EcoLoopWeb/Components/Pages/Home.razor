@@ -1,8 +1,43 @@
+@*
+    Home page / dashboard (function F1 of our proposal).
+    Shows statistics of the database: number cards, 5 charts and 2 tables.
+
+    @page        : the address of the page ("/" = the first page of the application)
+    @rendermode  : InteractiveServer = the buttons run the C# code below without reloading the page
+    @using       : EcoLoopData has the Entity Framework classes (LOAN, CUSTOMER ...) and the EcoLoopDBEntities context;
+                   System.Data.Entity is needed for Include (JOIN)
+    @inject      : JS lets the C# code call a JavaScript function (we use it to draw the charts)
+
+    LINQ / Entity Framework in this file and the SQL that runs on the database:
+      Where                               -> WHERE
+      OrderByDescending                   -> ORDER BY (Descending = DESC)
+      Count, Sum                          -> COUNT, SUM
+      GroupBy + Select                    -> GROUP BY (one result row for every group)
+      Include                             -> JOIN (also reads the related row, for example the customer of a loan)
+      Take(8)                             -> TOP 8
+      ToList                              -> runs the query on the database and brings the rows
+
+    Signs used in this file:
+      @name  or  @( ... )                 : writes the value of a C# field or expression into the HTML
+      @if, @foreach                       : C# if and loop inside the HTML (for example one <tr> for every row)
+      c => c.Name                         : lambda = a small function: "for each row c, use c.Name"
+      x ?? y                              : y is used when x is NULL
+      int?  DateTime?  string?            : a type with ? can also be NULL (empty)
+      var                                 : the compiler finds the type from the right side
+      new()                               : creates an empty object of the type on the left (for example an empty list)
+      using var db                        : the database connection is closed automatically when the method ends
+      async / await                       : the method waits for the answer of the browser (JavaScript) before it continues
+      try / catch                         : if the database gives an error, the catch part runs and shows the message
+
+    First part: HTML.  Second part (@code): C# that reads the numbers with Entity Framework and LINQ.
+*@
 @page "/"
 @rendermode InteractiveServer
 @using EcoLoopData
 @using System.Data.Entity
+@inject IJSRuntime JS
 
+<!-- Page title and the Refresh button (reads the numbers again) -->
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
         <h3 class="mb-1 fw-bold eco-page-title">EcoLoop Dashboard</h3>
@@ -11,13 +46,14 @@
     <button class="btn btn-outline-primary btn-sm" @onclick="LoadDashboard">Refresh Data</button>
 </div>
 
+<!-- If the database cannot be read, show the error; otherwise show the dashboard -->
 @if (!string.IsNullOrEmpty(errorMessage))
 {
     <div class="alert alert-danger">@errorMessage</div>
 }
 else
 {
-    <!-- Summary KPI Cards -->
+    <!-- Number cards: COUNT and SUM results -->
     <div class="row g-3 mb-3">
         <div class="col-sm-6 col-xl-3">
             <div class="card kpi-card kpi-card-customers h-100">
@@ -57,7 +93,7 @@ else
         </div>
     </div>
 
-    <!-- Statistics (C9) -->
+    <!-- Statistics cards (C9): return rate, loss rate, average loan duration, overdue loans -->
     <div class="row g-3 mb-4">
         <div class="col-6 col-xl-3">
             <div class="card h-100"><div class="card-body py-3">
@@ -82,92 +118,83 @@ else
         </div>
         <div class="col-6 col-xl-3">
             <div class="card h-100"><div class="card-body py-3">
-                <div class="kpi-label">Deposits Refunded</div>
-                <div class="fs-4 fw-bold">@depositsRefunded.ToString("N2") TL</div>
-                <div class="small text-muted">held now: @depositsHeld.ToString("N2") TL</div>
+                <div class="kpi-label">Total Loans</div>
+                <div class="fs-4 fw-bold">@totalLoans</div>
+                <div class="small text-muted">all loans in the database</div>
             </div></div>
         </div>
     </div>
 
-    <!-- Charts -->
-    <div class="row g-3 mb-4">
-        <div class="col-lg-7">
+    <!-- Charts 1 and 2. Each chart is drawn on its <canvas> by the DrawCharts method below -->
+    <div class="row g-3 mb-3">
+        <div class="col-lg-6">
             <div class="card h-100">
                 <div class="card-header eco-card-header d-flex justify-content-between align-items-center">
-                    <h6 class="mb-0 fw-semibold">Loans per Month (last 6 months)</h6>
-                    <span class="small text-muted">
-                        <span class="eco-legend" style="background:#1f6845"></span>returned
-                        <span class="eco-legend ms-2" style="background:#7dbb98"></span>other
-                    </span>
+                    <h6 class="mb-0 fw-semibold">Loans per Month</h6>
+                    <span class="text-muted small">COUNT of loans, last 6 months</span>
                 </div>
                 <div class="card-body">
-                    <div class="eco-chart">
-                        @foreach (var m in monthly)
-                        {
-                            // bar height in percent: the biggest month is 100%
-                            int barHeight = 0;
-                            if (maxMonthly > 0)
-                                barHeight = m.Loans * 100 / maxMonthly;
-                            // the dark part of the bar is the returned loans
-                            int returnedHeight = 0;
-                            if (m.Loans > 0)
-                                returnedHeight = m.Returned * 100 / m.Loans;
-
-                            <div class="eco-chart-col" title="@m.Label: @m.Loans loans, @m.Returned returned">
-                                <div class="eco-chart-value">@m.Loans</div>
-                                <div class="eco-chart-track">
-                                    <div class="eco-chart-bar" style="height:@(barHeight)%">
-                                        <div class="eco-chart-bar-returned" style="height:@(returnedHeight)%"></div>
-                                    </div>
-                                </div>
-                                <div class="eco-chart-label">@m.Label</div>
-                            </div>
-                        }
-                    </div>
+                    <div class="eco-chart-box"><canvas id="chartLoansPerMonth"></canvas></div>
                 </div>
             </div>
         </div>
-
-        <div class="col-lg-5">
+        <div class="col-lg-6">
             <div class="card h-100">
                 <div class="card-header eco-card-header d-flex justify-content-between align-items-center">
-                    <h6 class="mb-0 fw-semibold">Available Stock per Business</h6>
-                    <span class="text-muted small">from BUSINESS_STOCK view</span>
+                    <h6 class="mb-0 fw-semibold">Return Rate per Month (%)</h6>
+                    <span class="text-muted small">returned loans / loans of the month</span>
                 </div>
                 <div class="card-body">
-                    @if (stock.Count == 0)
-                    {
-                        <div class="text-center text-muted py-3">No partner businesses yet.</div>
-                    }
-                    @foreach (var s in stock)
-                    {
-                        int count = s.AvailableStock ?? 0;
-                        int barWidth = 0;
-                        if (maxStock > 0)
-                            barWidth = count * 100 / maxStock;
-
-                        <div class="mb-2">
-                            <div class="d-flex justify-content-between small">
-                                <span>@s.BusinessName</span>
-                                <span class="fw-semibold">@count</span>
-                            </div>
-                            <div class="progress" style="height: 10px;">
-                                <div class="progress-bar eco-progress-bar" style="width:@(barWidth)%"></div>
-                            </div>
-                        </div>
-                    }
+                    <div class="eco-chart-box"><canvas id="chartReturnRate"></canvas></div>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- LINQ GroupBy Breakdowns -->
+    <!-- Charts 3, 4 and 5 -->
     <div class="row g-3 mb-4">
-        <div class="col-lg-6">
+        <div class="col-lg-4">
+            <div class="card h-100">
+                <div class="card-header eco-card-header d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0 fw-semibold">Containers by Status</h6>
+                    <span class="text-muted small">GROUP BY Status</span>
+                </div>
+                <div class="card-body">
+                    <div class="eco-chart-box"><canvas id="chartContainerStatus"></canvas></div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card h-100">
+                <div class="card-header eco-card-header d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0 fw-semibold">Available Stock per Business</h6>
+                    <span class="text-muted small">BUSINESS_STOCK view</span>
+                </div>
+                <div class="card-body">
+                    <div class="eco-chart-box"><canvas id="chartBusinessStock"></canvas></div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card h-100">
+                <div class="card-header eco-card-header d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0 fw-semibold">Deposit Money (TL)</h6>
+                    <span class="text-muted small">SUM of deposits</span>
+                </div>
+                <div class="card-body">
+                    <div class="eco-chart-box"><canvas id="chartDeposits"></canvas></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Two tables: loans grouped by status, and the newest loans -->
+    <div class="row g-3">
+        <div class="col-lg-4">
             <div class="card h-100">
                 <div class="card-header eco-card-header d-flex justify-content-between align-items-center">
                     <h6 class="mb-0 fw-semibold">Loans by Status</h6>
-                    <span class="text-muted small">Total: @totalLoans</span>
+                    <span class="text-muted small">GROUP BY, COUNT, SUM</span>
                 </div>
                 <div class="card-body p-0">
                     <table class="table table-sm align-middle mb-0">
@@ -179,24 +206,16 @@ else
                             </tr>
                         </thead>
                         <tbody>
-                            @if (loansByStatus.Count == 0)
+                            <!-- One row for every status group -->
+                            @foreach (var item in loansByStatus)
                             {
                                 <tr>
-                                    <td colspan="3" class="text-center text-muted py-3">No loan records found.</td>
+                                    <td class="ps-3">
+                                        <span class="status-badge @DbValues.Badge(item.Status)">@item.Status</span>
+                                    </td>
+                                    <td class="text-end fw-semibold">@item.Count</td>
+                                    <td class="text-end pe-3">@item.TotalDeposit.ToString("N2")</td>
                                 </tr>
-                            }
-                            else
-                            {
-                                @foreach (var item in loansByStatus)
-                                {
-                                    <tr>
-                                        <td class="ps-3">
-                                            <span class="status-badge @DbValues.Badge(item.Status)">@item.Status</span>
-                                        </td>
-                                        <td class="text-end fw-semibold">@item.Count</td>
-                                        <td class="text-end pe-3">@item.TotalDeposit.ToString("N2")</td>
-                                    </tr>
-                                }
                             }
                         </tbody>
                     </table>
@@ -204,153 +223,128 @@ else
             </div>
         </div>
 
-        <div class="col-lg-6">
+        <div class="col-lg-8">
             <div class="card h-100">
                 <div class="card-header eco-card-header d-flex justify-content-between align-items-center">
-                    <h6 class="mb-0 fw-semibold">Containers by Status</h6>
-                    <span class="text-muted small">Partner Businesses: @totalPartnerBusinesses</span>
+                    <h6 class="mb-0 fw-semibold">Recent Loans</h6>
+                    <a class="btn btn-sm btn-primary" href="loans">View All Loans</a>
                 </div>
                 <div class="card-body p-0">
-                    <table class="table table-sm align-middle mb-0">
-                        <thead class="table-light">
-                            <tr>
-                                <th class="ps-3">Status</th>
-                                <th class="text-end">Count</th>
-                                <th class="pe-3" style="width: 40%;">Share</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @if (containersByStatus.Count == 0)
-                            {
+                    <div class="table-responsive">
+                        <table class="table table-striped table-sm align-middle mb-0">
+                            <thead class="table-dark">
                                 <tr>
-                                    <td colspan="3" class="text-center text-muted py-3">No container records found.</td>
+                                    <th class="ps-3">Loan ID</th>
+                                    <th>Customer</th>
+                                    <th>Container</th>
+                                    <th>Issue Business</th>
+                                    <th>Borrow Date</th>
+                                    <th class="pe-3">Status</th>
                                 </tr>
-                            }
-                            else
-                            {
-                                @foreach (var item in containersByStatus)
+                            </thead>
+                            <tbody>
+                                <!-- One row for every loan; the names come from the joined tables -->
+                                @foreach (var l in recentLoans)
                                 {
-                                    var pct = totalContainers > 0 ? (int)Math.Round(item.Count * 100.0 / totalContainers) : 0;
                                     <tr>
-                                        <td class="ps-3">
-                                            <span class="status-badge @DbValues.Badge(item.Status)">@item.Status</span>
-                                        </td>
-                                        <td class="text-end fw-semibold">@item.Count</td>
+                                        <td class="ps-3">#@l.LoanID</td>
+                                        <td>@l.CUSTOMER.FirstName @l.CUSTOMER.LastName</td>
+                                        <td>#@l.ContainerID - @l.CONTAINER.ContainerType</td>
+                                        <td>@l.PARTNER_BUSINESS.Name</td>
+                                        <td>@l.BorrowDateTime.ToString("dd.MM.yyyy HH:mm")</td>
                                         <td class="pe-3">
-                                            <div class="d-flex align-items-center gap-2">
-                                                <div class="progress flex-grow-1" style="height: 8px;">
-                                                    <div class="progress-bar eco-progress-bar" style="width: @pct%;"></div>
-                                                </div>
-                                                <span class="small text-muted" style="min-width: 34px;">@pct%</span>
-                                            </div>
+                                            <span class="status-badge @DbValues.Badge(l.Status)">@l.Status</span>
                                         </td>
                                     </tr>
                                 }
-                            }
-                        </tbody>
-                    </table>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Recent Loans Table -->
-    <div class="card">
-        <div class="card-header eco-card-header d-flex justify-content-between align-items-center">
-            <h5 class="mb-0 fw-semibold">Recent Loans</h5>
-            <a class="btn btn-sm btn-primary" href="loans">View All Loans</a>
-        </div>
-        <div class="card-body p-0">
-            <div class="table-responsive">
-                <table class="table table-striped table-hover table-sm align-middle mb-0">
-                    <thead class="table-dark">
-                        <tr>
-                            <th class="ps-3">Loan ID</th>
-                            <th>Customer</th>
-                            <th>Container</th>
-                            <th>Issue Business</th>
-                            <th>Borrow Date</th>
-                            <th>Deposit</th>
-                            <th class="pe-3">Status</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @if (recentLoans.Count == 0)
-                        {
-                            <tr>
-                                <td colspan="7" class="text-center text-muted py-4">No recent loans to display.</td>
-                            </tr>
-                        }
-                        else
-                        {
-                            @foreach (var l in recentLoans)
-                            {
-                                <tr>
-                                    <td class="ps-3">#@l.LoanID</td>
-                                    <td>@(l.CUSTOMER != null ? $"{l.CUSTOMER.FirstName} {l.CUSTOMER.LastName}" : $"ID: {l.CustomerID}")</td>
-                                    <td>@(l.CONTAINER != null ? $"#{l.ContainerID} - {l.CONTAINER.ContainerType} ({l.CONTAINER.Volume} ml)" : $"ID: {l.ContainerID}")</td>
-                                    <td>@(l.PARTNER_BUSINESS != null ? l.PARTNER_BUSINESS.Name : $"ID: {l.IssueBusinessID}")</td>
-                                    <td>@l.BorrowDateTime.ToString("dd.MM.yyyy HH:mm")</td>
-                                    <td>@l.DepositAmount.ToString("N2")</td>
-                                    <td class="pe-3">
-                                        <span class="status-badge @DbValues.Badge(l.Status)">@l.Status</span>
-                                    </td>
-                                </tr>
-                            }
-                        }
-                    </tbody>
-                </table>
             </div>
         </div>
     </div>
 }
 
 @code {
+    // ---- numbers of the cards at the top ----
     private int totalCustomers;
-    private int activeLoans;
-    private int totalLoans;
-    private int overdueCount;
-    private decimal depositsHeld;
-    private double returnRate;
-    private double lossRate;
-    private decimal depositsRefunded;
-    private double avgLoanDays;
     private int totalContainers;
-    private int totalPartnerBusinesses;
+    private int totalLoans;
+    private int activeLoans;          // loans that are open or overdue
+    private int overdueCount;         // loans past the 14-day due date
+    private decimal depositsHeld;     // deposit money of the active loans
+    private decimal depositsRefunded; // deposit money given back to customers
+    private decimal depositsKept;     // deposit money not given back (late, damaged or lost)
+    private double returnRate;        // % of the finished loans that were returned
+    private double lossRate;          // % of the finished loans that were lost
+    private double avgLoanDays;       // average days between borrow and return
 
+    // ---- data of the 5 charts: a list of texts and a list of numbers for each chart ----
+    private List<string> monthLabels = new();
+    private List<int> monthLoans = new();
+    private List<int> monthReturnRates = new();
+    private List<string> statusLabels = new();
+    private List<int> statusCounts = new();
+    private List<string> businessLabels = new();
+    private List<int> businessStocks = new();
+    private List<string> depositLabels = new();
+    private List<decimal> depositValues = new();
+
+    // ---- rows of the two tables at the bottom ----
     private List<LoanStatusSummary> loansByStatus = new();
-    private List<ContainerStatusSummary> containersByStatus = new();
-    private List<MonthSummary> monthly = new();
-    private int maxMonthly;
-    private List<BUSINESS_STOCK> stock = new();
-    private int maxStock;
     private List<LOAN> recentLoans = new();
+
+    // error text if the database cannot be read
     private string? errorMessage;
 
+    // Runs once when the page opens.
     protected override void OnInitialized()
     {
         LoadDashboard();
     }
 
-    // C9: the statistics are aggregate queries that run on the database.
+    // Runs every time after the page is drawn in the browser (first time and after Refresh Data).
+    // The <canvas> elements exist at this moment, so the charts can be drawn.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await DrawCharts();
+    }
+
+    // Draws the 5 charts. "drawChart" is our JavaScript function in wwwroot/charts.js.
+    // Parameters: id of the canvas, kind of chart, name of the numbers, texts, numbers, horizontal bars or not.
+    private async Task DrawCharts()
+    {
+        await JS.InvokeVoidAsync("drawChart", "chartLoansPerMonth", "bar", "Loans", monthLabels, monthLoans, false);
+        await JS.InvokeVoidAsync("drawChart", "chartReturnRate", "line", "Return rate (%)", monthLabels, monthReturnRates, false);
+        await JS.InvokeVoidAsync("drawChart", "chartContainerStatus", "doughnut", "Containers", statusLabels, statusCounts, false);
+        await JS.InvokeVoidAsync("drawChart", "chartBusinessStock", "bar", "Available containers", businessLabels, businessStocks, true);
+        await JS.InvokeVoidAsync("drawChart", "chartDeposits", "bar", "TL", depositLabels, depositValues, false);
+    }
+
+    // Reads all numbers of the page from the database with LINQ.
+    // C9: the statistics are aggregate queries (COUNT, SUM, GROUP BY) that run on the database.
     private void LoadDashboard()
     {
         try
         {
             errorMessage = null;
+
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
 
+            // ---- number cards: COUNT queries ----
             totalCustomers = db.CUSTOMERs.Count();
-            totalLoans = db.LOANs.Count();
-            activeLoans = db.LOANs.Count(l => l.Status == "open" || l.Status == "overdue");
-            depositsHeld = db.LOANs
-                .Where(l => l.Status == "open" || l.Status == "overdue")
-                .Sum(l => (decimal?)l.DepositAmount) ?? 0m;
             totalContainers = db.CONTAINERs.Count();
-            totalPartnerBusinesses = db.PARTNER_BUSINESS.Count();
+            totalLoans = db.LOANs.Count();
+
+            // a loan is active while the container is still with the customer
+            activeLoans = db.LOANs.Count(l => l.Status == "open" || l.Status == "overdue");
+
+            // OVERDUE_LOANS is a view of our database
             overdueCount = db.OVERDUE_LOANS.Count();
 
-            // return rate = returned / (returned + lost), loss rate = lost / (returned + lost)
+            // ---- return rate and loss rate of the finished loans ----
             int returned = db.LOANs.Count(l => l.Status == "returned");
             int lost = db.LOANs.Count(l => l.Status == "lost");
             returnRate = 0;
@@ -361,86 +355,128 @@ else
                 lossRate = lost * 100.0 / (returned + lost);
             }
 
-            // deposits refunded = SUM of the refunds of returned loans
+            // ---- average loan duration: days between borrow and return ----
+            var returnedLoans = db.LOANs.Where(l => l.Status == "returned").ToList();
+            double totalDays = 0;
+            foreach (var loan in returnedLoans)
+            {
+                if (loan.ReturnDateTime != null)
+                    totalDays += (loan.ReturnDateTime.Value - loan.BorrowDateTime).TotalDays;
+            }
+            avgLoanDays = 0;
+            if (returnedLoans.Count > 0)
+                avgLoanDays = totalDays / returnedLoans.Count;
+
+            // ---- charts 1 and 2: the last 6 months ----
+            monthLabels = new List<string>();
+            monthLoans = new List<int>();
+            monthReturnRates = new List<int>();
+
+            // first day of this month, for example 01.12.2026
+            DateTime thisMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+
+            for (int i = 5; i >= 0; i--)
+            {
+                // the month starts on "start" and ends before "end"
+                DateTime start = thisMonth.AddMonths(-i);
+                DateTime end = start.AddMonths(1);
+
+                // COUNT of the loans borrowed in this month
+                int loansInMonth = db.LOANs.Count(l => l.BorrowDateTime >= start && l.BorrowDateTime < end);
+
+                // COUNT of those loans that were returned
+                int returnedInMonth = db.LOANs.Count(l => l.BorrowDateTime >= start && l.BorrowDateTime < end && l.Status == "returned");
+
+                // return rate of the month in percent (0 if the month has no loan)
+                int rate = 0;
+                if (loansInMonth > 0)
+                    rate = returnedInMonth * 100 / loansInMonth;
+
+                monthLabels.Add(start.ToString("MM.yyyy"));
+                monthLoans.Add(loansInMonth);
+                monthReturnRates.Add(rate);
+            }
+
+            // ---- chart 3: containers by status (GROUP BY Status with COUNT) ----
+            var statusGroups = db.CONTAINERs
+                .GroupBy(c => c.Status)
+                .Select(g => new StatusCount { Status = g.Key, Count = g.Count() })
+                .OrderByDescending(x => x.Count)
+                .ToList();
+
+            statusLabels = new List<string>();
+            statusCounts = new List<int>();
+            foreach (var group in statusGroups)
+            {
+                statusLabels.Add(group.Status);
+                statusCounts.Add(group.Count);
+            }
+
+            // ---- chart 4: available stock of each business (our BUSINESS_STOCK view, C7) ----
+            var stockRows = db.BUSINESS_STOCK.OrderByDescending(s => s.AvailableStock).ToList();
+
+            businessLabels = new List<string>();
+            businessStocks = new List<int>();
+            foreach (var row in stockRows)
+            {
+                businessLabels.Add(row.BusinessName);
+                // AvailableStock can be NULL in the view; "?? 0" turns NULL into 0
+                businessStocks.Add(row.AvailableStock ?? 0);
+            }
+
+            // ---- chart 5: deposit money (SUM) ----
+            // SUM gives NULL when there is no row: "(decimal?)" lets us read the NULL, "?? 0" turns it into 0
+
+            // deposits of the active loans: the money we hold now
+            depositsHeld = db.LOANs
+                .Where(l => l.Status == "open" || l.Status == "overdue")
+                .Sum(l => (decimal?)l.DepositAmount) ?? 0;
+
+            // money given back when containers were returned
             depositsRefunded = db.LOANs
                 .Where(l => l.Status == "returned")
-                .Sum(l => l.RefundAmount) ?? 0m;
+                .Sum(l => l.RefundAmount) ?? 0;
 
-            // average loan duration in days, with a plain SQL query
-            var avg = db.Database.SqlQuery<decimal?>(
-                "SELECT AVG(DATEDIFF(HOUR, BorrowDateTime, ReturnDateTime) / 24.0) FROM LOAN WHERE Status = 'returned'")
-                .First();
-            avgLoanDays = (double)(avg ?? 0);
+            // deposits of the finished loans (returned or lost)
+            decimal finishedDeposits = db.LOANs
+                .Where(l => l.Status == "returned" || l.Status == "lost")
+                .Sum(l => (decimal?)l.DepositAmount) ?? 0;
 
+            // money not given back: half refunds (late or damaged) and lost containers
+            depositsKept = finishedDeposits - depositsRefunded;
+
+            depositLabels = new List<string> { "Held now", "Refunded", "Kept" };
+            depositValues = new List<decimal> { depositsHeld, depositsRefunded, depositsKept };
+
+            // ---- table: loans by status (GROUP BY Status with COUNT and SUM) ----
             loansByStatus = db.LOANs
                 .GroupBy(l => l.Status)
                 .Select(g => new LoanStatusSummary
                 {
                     Status = g.Key,
                     Count = g.Count(),
-                    TotalDeposit = g.Sum(l => (decimal?)l.DepositAmount) ?? 0m
+                    TotalDeposit = g.Sum(l => l.DepositAmount)
                 })
                 .OrderByDescending(x => x.Count)
                 .ToList();
 
-            containersByStatus = db.CONTAINERs
-                .GroupBy(c => c.Status)
-                .Select(g => new ContainerStatusSummary
-                {
-                    Status = g.Key,
-                    Count = g.Count()
-                })
-                .OrderByDescending(x => x.Count)
-                .ToList();
-
-            // loans per month from our MONTHLY_STATS view (one row per month)
-            var stats = db.Database.SqlQuery<MonthRow>(
-                "SELECT LoanYear, LoanMonth, Loans, Returned FROM MONTHLY_STATS").ToList();
-
-            // the last 6 months; a month with no loans is 0
-            monthly = new List<MonthSummary>();
-            maxMonthly = 0;
-            for (int i = 5; i >= 0; i--)
-            {
-                DateTime month = DateTime.Today.AddMonths(-i);
-                var item = new MonthSummary();
-                item.Label = month.ToString("MM.yyyy");
-                foreach (var row in stats)
-                {
-                    if (row.LoanYear == month.Year && row.LoanMonth == month.Month)
-                    {
-                        item.Loans = row.Loans;
-                        item.Returned = row.Returned;
-                    }
-                }
-                if (item.Loans > maxMonthly)
-                    maxMonthly = item.Loans;
-                monthly.Add(item);
-            }
-
-            // stock of each business from the BUSINESS_STOCK view (C7)
-            stock = db.BUSINESS_STOCK.OrderByDescending(s => s.AvailableStock).ToList();
-            maxStock = 0;
-            foreach (var s in stock)
-            {
-                if (s.AvailableStock > maxStock)
-                    maxStock = s.AvailableStock.Value;
-            }
-
+            // ---- table: the 8 newest loans; Include = JOIN with customer, container and business ----
             recentLoans = db.LOANs
                 .Include(l => l.CUSTOMER)
                 .Include(l => l.CONTAINER)
                 .Include(l => l.PARTNER_BUSINESS)
                 .OrderByDescending(l => l.BorrowDateTime)
-                .Take(10)
+                .Take(8)
                 .ToList();
         }
         catch (Exception ex)
         {
+            // the database could not be read: show the reason on the page
             errorMessage = DbValues.ErrorText(ex);
         }
     }
 
+    // One row of the "Loans by Status" table (result of the GROUP BY query).
     private class LoanStatusSummary
     {
         public string Status { get; set; } = "";
@@ -448,25 +484,10 @@ else
         public decimal TotalDeposit { get; set; }
     }
 
-    private class ContainerStatusSummary
+    // One slice of the "Containers by Status" chart (result of the GROUP BY query).
+    private class StatusCount
     {
         public string Status { get; set; } = "";
         public int Count { get; set; }
-    }
-
-    private class MonthSummary
-    {
-        public string Label { get; set; } = "";
-        public int Loans { get; set; }
-        public int Returned { get; set; }
-    }
-
-    // one row of the MONTHLY_STATS view
-    public class MonthRow
-    {
-        public int LoanYear { get; set; }
-        public int LoanMonth { get; set; }
-        public int Loans { get; set; }
-        public int Returned { get; set; }
     }
 }

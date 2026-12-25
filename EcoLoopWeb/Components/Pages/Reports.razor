@@ -1,26 +1,57 @@
+@*
+    Reports page (function F10 of our proposal).
+    Shows the preset queries P1-P5 of EcoLoop_Database.sql, written here with LINQ:
+    P1 uses EXISTS, P2 and P3 use NOT EXISTS, P4 reads a view, P5 uses COUNT and SUM.
+
+    @page        : the address of the page (/reports)
+    @rendermode  : InteractiveServer = the page runs the C# code below on the server
+    @using       : EcoLoopData has the Entity Framework classes and the EcoLoopDBEntities context
+
+    LINQ / Entity Framework in this file and the SQL that runs on the database:
+      Where                               -> WHERE
+      OrderByDescending                   -> ORDER BY (Descending = DESC)
+      Count, Sum                          -> COUNT, SUM
+      Any / !Any                          -> EXISTS / NOT EXISTS
+      ToList                              -> runs the query on the database and brings the rows
+
+    Signs used in this file:
+      @name  or  @( ... )                 : writes the value of a C# field or expression into the HTML
+      @if, @foreach                       : C# if and loop inside the HTML (for example one <tr> for every row)
+      c => c.Name                         : lambda = a small function: "for each row c, use c.Name"
+      x ?? y                              : y is used when x is NULL
+      int?  DateTime?  string?            : a type with ? can also be NULL (empty)
+      var                                 : the compiler finds the type from the right side
+      new()                               : creates an empty object of the type on the left (for example an empty list)
+      using var db                        : the database connection is closed automatically when the method ends
+      try / catch                         : if the database gives an error, the catch part runs and shows the message
+
+    First part: HTML (one small table for each query).  Second part (@code): C# with Entity Framework and LINQ.
+*@
 @page "/reports"
 @rendermode InteractiveServer
 @using EcoLoopData
 
 <h3>Reports and Queries</h3>
-<p class="text-muted">These are the preset queries P1-P5 of EcoLoop_Database.sql (F10). The SQL is the same as in our script.</p>
+<p class="text-muted">These are the preset queries P1-P5 of EcoLoop_Database.sql (F10), written with LINQ.</p>
 
+<!-- Error message if the database cannot be read -->
 @if (!string.IsNullOrEmpty(message))
 {
     <div class="alert alert-danger">@message</div>
 }
 
 <div class="row g-3">
-    <!-- P1 -->
+    <!-- P1: customers who have an overdue loan -->
     <div class="col-lg-6">
         <div class="card h-100">
             <div class="card-header eco-card-header">
-                <h6 class="mb-0 fw-semibold">P1. Customers who have an overdue loan</h6>
+                <h6 class="mb-0 fw-semibold">P1. Customers who have an overdue loan (EXISTS)</h6>
             </div>
             <div class="card-body p-0">
                 <table class="table table-sm mb-0">
                     <thead class="table-light"><tr><th class="ps-3">ID</th><th>Name</th><th>Phone</th></tr></thead>
                     <tbody>
+                        <!-- If the query has no result, say it; otherwise one row for every customer -->
                         @if (overdueCustomers.Count == 0)
                         {
                             <tr><td colspan="3" class="ps-3 text-muted">No rows</td></tr>
@@ -35,11 +66,11 @@
         </div>
     </div>
 
-    <!-- P2 -->
+    <!-- P2: businesses with no returns in the last month -->
     <div class="col-lg-6">
         <div class="card h-100">
             <div class="card-header eco-card-header">
-                <h6 class="mb-0 fw-semibold">P2. Businesses with no returns in the last month</h6>
+                <h6 class="mb-0 fw-semibold">P2. Businesses with no returns in the last month (NOT EXISTS)</h6>
             </div>
             <div class="card-body p-0">
                 <table class="table table-sm mb-0">
@@ -59,11 +90,11 @@
         </div>
     </div>
 
-    <!-- P3 -->
+    <!-- P3: containers that were never cleaned -->
     <div class="col-lg-6">
         <div class="card h-100">
             <div class="card-header eco-card-header">
-                <h6 class="mb-0 fw-semibold">P3. Containers that were never cleaned</h6>
+                <h6 class="mb-0 fw-semibold">P3. Containers that were never cleaned (NOT EXISTS)</h6>
             </div>
             <div class="card-body p-0">
                 <table class="table table-sm mb-0">
@@ -83,11 +114,11 @@
         </div>
     </div>
 
-    <!-- P4 and P5 -->
+    <!-- P4: stock of each business, and P5: deposit money held now -->
     <div class="col-lg-6">
         <div class="card h-100">
             <div class="card-header eco-card-header">
-                <h6 class="mb-0 fw-semibold">P4. Stock of each business</h6>
+                <h6 class="mb-0 fw-semibold">P4. Stock of each business (BUSINESS_STOCK view)</h6>
             </div>
             <div class="card-body p-0">
                 <table class="table table-sm mb-0">
@@ -100,7 +131,7 @@
                     </tbody>
                 </table>
                 <div class="p-3 border-top">
-                    <span class="fw-semibold">P5. Deposit money held now:</span>
+                    <span class="fw-semibold">P5. Deposit money held now (COUNT, SUM):</span>
                     @openLoanCount open loans, @depositsHeld.ToString("N2") TL
                 </div>
             </div>
@@ -109,93 +140,59 @@
 </div>
 
 @code {
-    private List<CustomerRow> overdueCustomers = new();
-    private List<BusinessRow> noReturnBusinesses = new();
-    private List<ContainerRow> neverCleaned = new();
-    private List<StockRow> stock = new();
-    private int openLoanCount;
-    private decimal depositsHeld;
+    // ---- results of the queries ----
+    private List<CUSTOMER> overdueCustomers = new();            // P1
+    private List<PARTNER_BUSINESS> noReturnBusinesses = new();  // P2
+    private List<CONTAINER> neverCleaned = new();               // P3
+    private List<BUSINESS_STOCK> stock = new();                 // P4
+    private int openLoanCount;                                  // P5
+    private decimal depositsHeld;                               // P5
+
+    // error text if the database cannot be read
     private string? message;
 
+    // Runs once when the page opens: runs the five queries.
     protected override void OnInitialized()
     {
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
 
-            // P1: EXISTS - customers who have a row in the OVERDUE_LOANS view
-            overdueCustomers = db.Database.SqlQuery<CustomerRow>(@"
-                SELECT C.CustomerID, C.FirstName, C.LastName, C.Phone
-                FROM CUSTOMER AS C
-                WHERE EXISTS (SELECT * FROM OVERDUE_LOANS AS O
-                              WHERE O.CustomerID = C.CustomerID)").ToList();
+            // P1 (EXISTS): customers who have a row in the OVERDUE_LOANS view.
+            // Any(...) in LINQ becomes EXISTS (...) in SQL.
+            overdueCustomers = db.CUSTOMERs
+                .Where(c => db.OVERDUE_LOANS.Any(o => o.CustomerID == c.CustomerID))
+                .ToList();
 
-            // P2: NOT EXISTS - no loan was returned to the business in the last month
-            noReturnBusinesses = db.Database.SqlQuery<BusinessRow>(@"
-                SELECT B.BusinessID, B.Name
-                FROM PARTNER_BUSINESS AS B
-                WHERE NOT EXISTS (SELECT * FROM LOAN AS L
-                                  WHERE L.ReturnBusinessID = B.BusinessID
-                                    AND L.ReturnDateTime >= DATEADD(MONTH, -1, GETDATE()))").ToList();
+            // P2 (NOT EXISTS): businesses where no loan was returned in the last month.
+            // "!" before Any(...) becomes NOT EXISTS (...) in SQL.
+            DateTime oneMonthAgo = DateTime.Now.AddMonths(-1);
+            noReturnBusinesses = db.PARTNER_BUSINESS
+                .Where(b => !db.LOANs.Any(l => l.ReturnBusinessID == b.BusinessID && l.ReturnDateTime >= oneMonthAgo))
+                .ToList();
 
-            // P3: NOT EXISTS - the container has no cleaning cycle
-            neverCleaned = db.Database.SqlQuery<ContainerRow>(@"
-                SELECT C.ContainerID, C.ContainerType, C.Status
-                FROM CONTAINER AS C
-                WHERE NOT EXISTS (SELECT * FROM CLEANING_CYCLE AS CC
-                                  WHERE CC.ContainerID = C.ContainerID)").ToList();
+            // P3 (NOT EXISTS): containers that have no cleaning cycle.
+            neverCleaned = db.CONTAINERs
+                .Where(c => !db.CLEANING_CYCLE.Any(cc => cc.ContainerID == c.ContainerID))
+                .ToList();
 
-            // P4: the BUSINESS_STOCK view (GROUP BY + COUNT)
-            stock = db.Database.SqlQuery<StockRow>(@"
-                SELECT BusinessName, AvailableStock
-                FROM BUSINESS_STOCK
-                ORDER BY AvailableStock DESC").ToList();
+            // P4: the BUSINESS_STOCK view (the GROUP BY and COUNT are inside the view).
+            stock = db.BUSINESS_STOCK.OrderByDescending(s => s.AvailableStock).ToList();
 
-            // P5: COUNT and SUM of the open and overdue loans
-            var held = db.Database.SqlQuery<HeldRow>(@"
-                SELECT COUNT(*) AS OpenLoans, ISNULL(SUM(DepositAmount), 0) AS DepositsHeld
-                FROM LOAN
-                WHERE Status IN ('open', 'overdue')").First();
-            openLoanCount = held.OpenLoans;
-            depositsHeld = held.DepositsHeld;
+            // P5 (COUNT): number of the loans that are not finished.
+            openLoanCount = db.LOANs.Count(l => l.Status == "open" || l.Status == "overdue");
+
+            // P5 (SUM): deposit money of those loans.
+            // SUM gives NULL when there is no row: "(decimal?)" lets us read the NULL, "?? 0" turns it into 0
+            depositsHeld = db.LOANs
+                .Where(l => l.Status == "open" || l.Status == "overdue")
+                .Sum(l => (decimal?)l.DepositAmount) ?? 0;
         }
         catch (Exception ex)
         {
+            // the database could not be read: show the reason on the page
             message = DbValues.ErrorText(ex);
         }
-    }
-
-    // classes for the rows that the queries return (column name = property name)
-    public class CustomerRow
-    {
-        public int CustomerID { get; set; }
-        public string FirstName { get; set; } = "";
-        public string LastName { get; set; } = "";
-        public string Phone { get; set; } = "";
-    }
-
-    public class BusinessRow
-    {
-        public int BusinessID { get; set; }
-        public string Name { get; set; } = "";
-    }
-
-    public class ContainerRow
-    {
-        public int ContainerID { get; set; }
-        public string ContainerType { get; set; } = "";
-        public string Status { get; set; } = "";
-    }
-
-    public class StockRow
-    {
-        public string BusinessName { get; set; } = "";
-        public int AvailableStock { get; set; }
-    }
-
-    public class HeldRow
-    {
-        public int OpenLoans { get; set; }
-        public decimal DepositsHeld { get; set; }
     }
 }

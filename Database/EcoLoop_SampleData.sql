@@ -11,6 +11,13 @@
 --   6. deposit transactions (UPDATE_BALANCE calculates the balances)
 --   7. application users
 
+-- To start again with clean data (close the application first, run in SSMS):
+--   USE master;
+--   ALTER DATABASE EcoLoopDB SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+--   DROP DATABASE EcoLoopDB;
+-- then run EcoLoop_Database.sql and this file again.
+
+-- use our database for all the statements below
 USE EcoLoopDB;
 GO
 
