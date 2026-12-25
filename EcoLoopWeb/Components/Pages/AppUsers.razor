@@ -1,3 +1,44 @@
+@*
+    App Users page.
+    Lists the users of the application (admin or staff) and lets the user add, edit, delete and search them.
+    An admin has no business, a staff member belongs to one partner business (CHECK in APP_USER).
+    The password is saved only as a SHA-256 hash.
+
+    @page        : the address of the page (/app-users)
+    @rendermode  : InteractiveServer = the buttons run the C# code below without reloading the page
+    @using       : EcoLoopData has the Entity Framework classes (APP_USER, PARTNER_BUSINESS ...) and the EcoLoopDBEntities context;
+                   System.Data.Entity is needed for Include (JOIN); the two System.* lines are needed for the password hash
+    @inject      : JS lets the C# code call JavaScript (we use it for the "are you sure?" box before a delete)
+    @bind        : connects an input of the form to a C# field (typing in the input changes the field)
+    @onclick     : the C# method that runs when the button is clicked
+
+    LINQ / Entity Framework in this file and the SQL that runs on the database:
+      Where                               -> WHERE
+      OrderBy / OrderByDescending         -> ORDER BY (Descending = DESC)
+      Include                             -> JOIN (also reads the related row, for example the customer of a loan)
+      Contains                            -> LIKE '%text%'
+      Find(id)                            -> WHERE primary key = id (NULL if there is no such row)
+      ToList                              -> runs the query on the database and brings the rows
+      Add + SaveChanges                   -> INSERT
+      change a field + SaveChanges        -> UPDATE
+      Remove + SaveChanges                -> DELETE
+
+    Signs used in this file:
+      @name  or  @( ... )                 : writes the value of a C# field or expression into the HTML
+      @if, @foreach                       : C# if and loop inside the HTML (for example one <tr> for every row)
+      c => c.Name                         : lambda = a small function: "for each row c, use c.Name"
+      () => Delete(c)                     : a lambda without a parameter: "when the button is clicked, call Delete(c)"
+      a ? b : c                           : short if-else: the value is b if a is true, otherwise c
+      $"Loan {id}"                        : a text with the value of a variable inside it
+      int?  DateTime?  string?            : a type with ? can also be NULL (empty)
+      var                                 : the compiler finds the type from the right side
+      new()                               : creates an empty object of the type on the left (for example an empty list)
+      using var db                        : the database connection is closed automatically when the method ends
+      async / await                       : the method waits for the answer of the browser (JavaScript) before it continues
+      try / catch                         : if the database gives an error, the catch part runs and shows the message
+
+    First part: HTML (form, search box, table).  Second part (@code): C# with Entity Framework and LINQ.
+*@
 @page "/app-users"
 @rendermode InteractiveServer
 @using EcoLoopData
@@ -8,6 +49,7 @@
 
 <h3>App User Management</h3>
 
+<!-- Success (green) or error (red) message of the last action -->
 @if (!string.IsNullOrEmpty(message))
 {
     <div class="alert @(isError ? "alert-danger" : "alert-success")">@message</div>
@@ -15,6 +57,7 @@
 
 <!-- Create / Edit Form -->
 <div class="card p-3 mb-4">
+    <!-- Title of the form: "Add" in add mode, "Edit" when a row is being edited -->
     <h5>@(editingId == null ? "Add New App User" : $"Edit App User (ID: {editingId})")</h5>
     <div class="row g-2">
         <div class="col-md-3">
@@ -31,6 +74,7 @@
         </div>
         <div class="col-md-3">
             <label class="form-label mb-1">Role</label>
+            <!-- Dropdown list with the values that the CHECK constraint of this column allows (lists in DbValues.cs) -->
             <select class="form-select" @bind="formModel.Role">
                 @foreach (var r in DbValues.UserRoles)
                 {
@@ -40,6 +84,7 @@
         </div>
         <div class="col-md-4">
             <label class="form-label mb-1">Partner Business (staff only)</label>
+            <!-- Dropdown list of the partner businesses in the database: the user picks one, no ID is typed (foreign key) -->
             <select class="form-select" @bind="formModel.BusinessID" disabled="@(formModel.Role != "staff")">
                 <option value="">-- None --</option>
                 @foreach (var b in businesses)
@@ -56,6 +101,7 @@
         </div>
         <div class="col-md-3"></div>
         <div class="col-md-3 d-flex align-items-end gap-2">
+            <!-- One button for two jobs: Add inserts a new record, Update saves the edited one -->
             <button class="btn btn-primary w-100" @onclick="Save">
                 @(editingId == null ? "Add" : "Update")
             </button>
@@ -91,6 +137,7 @@
         </tr>
     </thead>
     <tbody>
+        <!-- One table row for every record in the list -->
         @foreach (var u in users)
         {
             <tr>
@@ -101,6 +148,7 @@
                 <td>@(u.PARTNER_BUSINESS != null ? u.PARTNER_BUSINESS.Name : "-")</td>
                 <td>@(u.IsActive ? "yes" : "no")</td>
                 <td>
+                    <!-- Edit copies this row into the form above; Delete removes the row -->
                     <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(u)">Edit</button>
                     <button class="btn btn-sm btn-danger" @onclick="() => Delete(u)">Delete</button>
                 </td>
@@ -110,6 +158,14 @@
 </table>
 
 @code {
+    // ---- data of the page ----
+    // users      : rows of the table
+    // businesses : options of the Partner Business dropdown list
+    // formModel  : the user in the form (the inputs are connected to it with @bind)
+    // password   : text of the password box (it is hashed before it is saved)
+    // editingId  : null = the form adds a new user; a number = it edits the user with that ID
+    // searchText : text of the search box
+    // message    : text shown at the top of the page; isError = true makes it red
     private List<APP_USER> users = new();
     private List<PARTNER_BUSINESS> businesses = new();
     private APP_USER formModel = new APP_USER { Role = "staff", IsActive = true };
@@ -122,25 +178,32 @@
     // the password is never saved as plain text: we save its SHA-256 hash
     private static string HashPassword(string password)
     {
+        // text -> bytes -> SHA-256 hash -> the hash written as text (64 hex characters)
         byte[] bytes = Encoding.UTF8.GetBytes(password);
         byte[] hash = SHA256.HashData(bytes);
         return Convert.ToHexString(hash);
     }
 
+    // Runs once when the page opens.
     protected override void OnInitialized()
     {
         LoadList();
     }
 
+    // SELECT: reads the rows of the table from the database (uses the search box).
     private void LoadList()
     {
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // all partner businesses, ordered by name (for the dropdown list)
             businesses = db.PARTNER_BUSINESS.OrderBy(b => b.Name).ToList();
 
+            // start the query; Include = JOIN: it also reads the related rows (their names are shown in the table)
             var query = db.APP_USER.Include(u => u.PARTNER_BUSINESS).AsQueryable();
 
+            // the search box is not empty: add a WHERE filter (Contains = LIKE '%text%')
             if (!string.IsNullOrWhiteSpace(searchText))
             {
                 var term = searchText.Trim();
@@ -150,22 +213,27 @@
                     u.Role.Contains(term));
             }
 
+            // newest first (ORDER BY ... DESC); ToList() runs the query on the database
             users = query.OrderByDescending(u => u.UserID).ToList();
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // Add / Update button: INSERTs a new row, or UPDATEs the row that is being edited.
     private void Save()
     {
+        // check the form before going to the database
         if (string.IsNullOrWhiteSpace(formModel.Username) || string.IsNullOrWhiteSpace(formModel.FullName))
         {
             message = "Please fill in the username and full name.";
             isError = true;
             return;
         }
+        // a new user must have a password
         if (editingId == null && string.IsNullOrWhiteSpace(password))
         {
             message = "Please enter a password for the new user.";
@@ -185,10 +253,13 @@
 
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
 
+            // add mode: INSERT a new row
             if (editingId == null)
             {
+                // INSERT: the new user; the password is saved as a hash, never as plain text
                 db.APP_USER.Add(new APP_USER
                 {
                     Username = formModel.Username.Trim(),
@@ -204,6 +275,7 @@
             }
             else
             {
+                // edit mode: find the row by its primary key, then change its fields
                 var existing = db.APP_USER.Find(editingId);
                 if (existing != null)
                 {
@@ -212,27 +284,34 @@
                     existing.Role = formModel.Role;
                     existing.BusinessID = businessId;
                     existing.IsActive = formModel.IsActive;
+                    // the password changes only if a new one was typed
                     if (!string.IsNullOrWhiteSpace(password))
                         existing.PasswordHash = HashPassword(password);
                     existing.ModifiedAt = DateTime.Now;
+                    // UPDATE: SaveChanges writes the changed fields to the database
                     db.SaveChanges();
                     ShowInfo("App user updated successfully.");
                 }
             }
 
+            // empty the form and read the table again
             ClearForm();
             LoadList();
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // Edit button of a row: copies the values of the row into the form.
     private void SelectForEdit(APP_USER u)
     {
+        // remember which row is edited: the form is now in edit mode
         editingId = u.UserID;
         password = "";
+        // the form gets a copy of the row; the table changes only when Update is clicked
         formModel = new APP_USER
         {
             Username = u.Username,
@@ -243,17 +322,22 @@
         };
     }
 
+    // Delete button of a row: asks to confirm, then DELETEs the row.
     private async Task Delete(APP_USER u)
     {
+        // ask "are you sure?" with the confirm box of the browser (a JavaScript function); if the answer is no, stop
         bool ok = await JS.InvokeAsync<bool>("confirm", $"Delete user {u.Username}?");
         if (!ok) return;
 
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // find the row by its primary key
             var item = db.APP_USER.Find(u.UserID);
             if (item != null)
             {
+                // DELETE: Remove marks the row, SaveChanges deletes it from the database
                 db.APP_USER.Remove(item);
                 db.SaveChanges();
                 ShowInfo("App user deleted successfully.");
@@ -262,16 +346,19 @@
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // Clear button: empties the search box and shows all rows again.
     private void ClearSearch()
     {
         searchText = "";
         LoadList();
     }
 
+    // Empties the form and goes back to add mode.
     private void ClearForm()
     {
         editingId = null;
@@ -279,12 +366,14 @@
         formModel = new APP_USER { Role = "staff", IsActive = true };
     }
 
+    // Shows a green success message at the top of the page.
     private void ShowInfo(string text)
     {
         message = text;
         isError = false;
     }
 
+    // Shows a red error message; ErrorText finds the real database message (CHECK, trigger ...).
     private void ShowError(Exception ex)
     {
         message = DbValues.ErrorText(ex);

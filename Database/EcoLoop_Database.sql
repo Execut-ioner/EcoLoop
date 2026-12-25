@@ -1,6 +1,7 @@
 -- EcoLoop database (CMPE 232 Term Project, group Loopsters)
 -- MS SQL Server. Run in SSMS: tables -> indexes -> views -> triggers.
 
+-- create the database and start using it
 CREATE DATABASE EcoLoopDB;
 GO
 USE EcoLoopDB;
@@ -10,6 +11,8 @@ GO
 -- 1. TABLES
 ---------------------------------------------------------------------
 
+-- CUSTOMER: a person who borrows containers. Email is unique.
+-- DepositBalance is not typed by anyone: the UPDATE_BALANCE trigger calculates it.
 CREATE TABLE CUSTOMER
 ( CustomerID        INT IDENTITY(1,1) NOT NULL,
   FirstName         NVARCHAR(50)      NOT NULL,
@@ -23,6 +26,7 @@ CREATE TABLE CUSTOMER
   UNIQUE (Email) );
 GO
 
+-- PARTNER_BUSINESS: a cafe, restaurant or canteen that lends containers and takes them back.
 CREATE TABLE PARTNER_BUSINESS
 ( BusinessID    INT IDENTITY(1,1) NOT NULL,
   Name          NVARCHAR(100)     NOT NULL,
@@ -36,6 +40,7 @@ CREATE TABLE PARTNER_BUSINESS
   PRIMARY KEY (BusinessID) );
 GO
 
+-- WASHING_FACILITY: a place that washes the returned containers.
 CREATE TABLE WASHING_FACILITY
 ( FacilityID            INT IDENTITY(1,1) NOT NULL,
   Name                  NVARCHAR(100)     NOT NULL,
@@ -47,6 +52,10 @@ CREATE TABLE WASHING_FACILITY
   UNIQUE (HygieneCertificateNo) );
 GO
 
+-- CONTAINER: superclass of CUP and FOOD_BOX (the common columns).
+-- BusinessID is filled only while the container waits at a business (last CHECK).
+-- This foreign key has no CASCADE: the application takes the containers out of
+-- a business before the business is deleted (C8).
 CREATE TABLE CONTAINER
 ( ContainerID    INT IDENTITY(1,1) NOT NULL,
   ContainerType  VARCHAR(10)       NOT NULL CHECK (ContainerType IN ('cup', 'food box')),
@@ -64,6 +73,7 @@ CREATE TABLE CONTAINER
       OR (Status <> 'at business' AND BusinessID IS NULL)) );
 GO
 
+-- CUP: subclass of CONTAINER. Its primary key is also the foreign key to CONTAINER.
 CREATE TABLE CUP
 ( ContainerID  INT       NOT NULL,
   HasLid       BIT       NOT NULL DEFAULT 1,
@@ -72,6 +82,7 @@ CREATE TABLE CUP
   FOREIGN KEY (ContainerID) REFERENCES CONTAINER(ContainerID) ON DELETE CASCADE );
 GO
 
+-- FOOD_BOX: subclass of CONTAINER. Its primary key is also the foreign key to CONTAINER.
 CREATE TABLE FOOD_BOX
 ( ContainerID       INT       NOT NULL,
   CompartmentCount  INT       NOT NULL DEFAULT 1 CHECK (CompartmentCount >= 1),
@@ -81,6 +92,10 @@ CREATE TABLE FOOD_BOX
   FOREIGN KEY (ContainerID) REFERENCES CONTAINER(ContainerID) ON DELETE CASCADE );
 GO
 
+-- LOAN: one borrowing of one container by one customer.
+-- The return columns stay NULL until the loan is returned (last CHECK).
+-- The two foreign keys to PARTNER_BUSINESS have no CASCADE (SQL Server does not
+-- allow two cascade paths); the application deletes these loans itself (C8).
 CREATE TABLE LOAN
 ( LoanID            INT IDENTITY(1,1) NOT NULL,
   CustomerID        INT               NOT NULL,
@@ -108,6 +123,10 @@ CREATE TABLE LOAN
              AND ReturnCondition IS NOT NULL AND RefundAmount IS NOT NULL)) );
 GO
 
+-- DEPOSIT_TRANSACTION: money of a customer: top-up, deposit charge or refund.
+-- A top-up has no loan; a charge or a refund must have a loan (last CHECK).
+-- CustomerID has no CASCADE (it would be a second cascade path, through LOAN);
+-- the application deletes the transactions of a customer itself (C8).
 CREATE TABLE DEPOSIT_TRANSACTION
 ( TransactionID        INT IDENTITY(1,1) NOT NULL,
   CustomerID           INT               NOT NULL,
@@ -126,6 +145,8 @@ CREATE TABLE DEPOSIT_TRANSACTION
       OR (Type <> 'top-up' AND LoanID IS NOT NULL)) );
 GO
 
+-- CLEANING_CYCLE: one washing of a container at a facility (weak entity, owner CONTAINER).
+-- CycleNumber is 1, 2, 3 ... for each container, so (ContainerID, CycleNumber) is unique.
 CREATE TABLE CLEANING_CYCLE
 ( CycleID      INT IDENTITY(1,1) NOT NULL,
   ContainerID  INT               NOT NULL,
@@ -141,6 +162,8 @@ CREATE TABLE CLEANING_CYCLE
   FOREIGN KEY (FacilityID)  REFERENCES WASHING_FACILITY(FacilityID) ON DELETE CASCADE );
 GO
 
+-- APP_USER: a user of the application. Only the hash of the password is stored.
+-- An admin has no business, a staff member has one (last CHECK).
 CREATE TABLE APP_USER
 ( UserID        INT IDENTITY(1,1) NOT NULL,
   Username      VARCHAR(30)       NOT NULL,
@@ -208,7 +231,8 @@ WHERE L.Status IN ('open', 'overdue')
   AND DATEADD(DAY, 14, L.BorrowDateTime) < GETDATE();
 GO
 
--- monthly numbers for the charts on the home page (F1)
+-- monthly numbers (F1): loans, returns, losses and deposits of each month.
+-- The home page of the application calculates its monthly numbers with LINQ.
 CREATE VIEW MONTHLY_STATS (LoanYear, LoanMonth, Loans, Returned, Lost,
                            AvgLoanDays, DepositsCharged, DepositsRefunded) AS
 SELECT YEAR(BorrowDateTime), MONTH(BorrowDateTime), COUNT(*),
@@ -240,6 +264,7 @@ BEGIN
 END;
 GO
 
+-- the same ModifiedAt trigger for PARTNER_BUSINESS
 CREATE TRIGGER BUSINESS_MODIFIED ON PARTNER_BUSINESS
 AFTER UPDATE AS
 BEGIN
@@ -249,6 +274,7 @@ BEGIN
 END;
 GO
 
+-- the same ModifiedAt trigger for WASHING_FACILITY
 CREATE TRIGGER FACILITY_MODIFIED ON WASHING_FACILITY
 AFTER UPDATE AS
 BEGIN
@@ -258,6 +284,7 @@ BEGIN
 END;
 GO
 
+-- the same ModifiedAt trigger for CONTAINER
 CREATE TRIGGER CONTAINER_MODIFIED ON CONTAINER
 AFTER UPDATE AS
 BEGIN
@@ -267,6 +294,7 @@ BEGIN
 END;
 GO
 
+-- the same ModifiedAt trigger for CUP
 CREATE TRIGGER CUP_MODIFIED ON CUP
 AFTER UPDATE AS
 BEGIN
@@ -276,6 +304,7 @@ BEGIN
 END;
 GO
 
+-- the same ModifiedAt trigger for FOOD_BOX
 CREATE TRIGGER FOOD_BOX_MODIFIED ON FOOD_BOX
 AFTER UPDATE AS
 BEGIN
@@ -285,6 +314,7 @@ BEGIN
 END;
 GO
 
+-- the same ModifiedAt trigger for LOAN
 CREATE TRIGGER LOAN_MODIFIED ON LOAN
 AFTER UPDATE AS
 BEGIN
@@ -294,6 +324,7 @@ BEGIN
 END;
 GO
 
+-- the same ModifiedAt trigger for DEPOSIT_TRANSACTION
 CREATE TRIGGER TRANSACTION_MODIFIED ON DEPOSIT_TRANSACTION
 AFTER UPDATE AS
 BEGIN
@@ -303,6 +334,7 @@ BEGIN
 END;
 GO
 
+-- the same ModifiedAt trigger for CLEANING_CYCLE
 CREATE TRIGGER CYCLE_MODIFIED ON CLEANING_CYCLE
 AFTER UPDATE AS
 BEGIN
@@ -312,6 +344,7 @@ BEGIN
 END;
 GO
 
+-- the same ModifiedAt trigger for APP_USER
 CREATE TRIGGER USER_MODIFIED ON APP_USER
 AFTER UPDATE AS
 BEGIN
@@ -333,6 +366,7 @@ BEGIN
 END;
 GO
 
+-- the same check for FOOD_BOX: its container must be a food box
 CREATE TRIGGER FOOD_BOX_TYPE ON FOOD_BOX
 AFTER INSERT, UPDATE AS
 BEGIN
@@ -393,6 +427,7 @@ BEGIN
                           AND DATEADD(DAY, 14, L.BorrowDateTime) < GETDATE())))
         THROW 50006, 'This customer has an overdue loan (C3).', 1;
 
+    -- the rules are OK: the container goes to the customer
     UPDATE CONTAINER SET Status = 'with customer', BusinessID = NULL
     WHERE ContainerID IN (SELECT ContainerID FROM inserted WHERE Status = 'open');
 END;
@@ -432,6 +467,8 @@ BEGIN
                WHERE I.CustomerID <> L.CustomerID)
         THROW 50007, 'The customer is not the customer of this loan.', 1;
 
+    -- balance = top-ups and refunds minus deposit charges,
+    -- calculated again for the customers of the changed rows
     UPDATE CUSTOMER
     SET DepositBalance =
         (SELECT ISNULL(SUM(CASE WHEN T.Type = 'deposit charge' THEN -T.Amount
@@ -442,6 +479,7 @@ BEGIN
                          UNION
                          SELECT CustomerID FROM deleted);
 
+    -- C2: a deposit charge cannot make the balance negative
     IF EXISTS (SELECT * FROM inserted AS I
                JOIN CUSTOMER AS C ON C.CustomerID = I.CustomerID
                WHERE I.Type = 'deposit charge' AND C.DepositBalance < 0)

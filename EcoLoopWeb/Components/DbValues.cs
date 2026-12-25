@@ -1,9 +1,11 @@
 namespace EcoLoopWeb.Components;
 
-// Values allowed by the CHECK constraints in EcoLoop_Database.sql.
-// The dropdowns in the forms use these lists.
+// Helper class that all pages use. "static" means that no object is created:
+// a page writes DbValues.ContainerTypes or DbValues.DepositFor(...) directly.
 public static class DbValues
 {
+    // Values allowed by the CHECK constraints in EcoLoop_Database.sql.
+    // The dropdown lists of the forms show these values, so the user cannot type a wrong one.
     public static string[] ContainerTypes = { "cup", "food box" };
     public static string[] ContainerStatuses = { "at business", "with customer", "in washing", "lost", "retired" };
     public static string[] BusinessTypes = { "cafe", "restaurant", "canteen" };

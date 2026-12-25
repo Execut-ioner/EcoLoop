@@ -1,4 +1,7 @@
-﻿<!DOCTYPE html>
+﻿@* Main HTML document of the application (created by the Visual Studio Blazor template).
+   <head> loads the CSS files, <Routes /> shows the page that fits the URL,
+   the <script> lines at the end load the JavaScript files. *@
+<!DOCTYPE html>
 <html lang="en">
 
 <head>
@@ -17,6 +20,9 @@
 <body>
     <Routes />
     <ReconnectModal />
+    @* Chart.js draws the charts of the home page; charts.js has our drawChart function *@
+    <script src="@Assets["lib/chartjs/chart.umd.js"]"></script>
+    <script src="@Assets["charts.js"]"></script>
     <script src="@Assets["_framework/blazor.web.js"]"></script>
 </body>
 

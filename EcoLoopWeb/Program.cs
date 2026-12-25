@@ -1,3 +1,8 @@
+// Starting point of the web application (created by the Visual Studio "Blazor Web App" template, not changed by us).
+// It starts the web server and shows the pages of the Components/Pages folder.
+// Our code is in Components/Pages (one .razor file for each page), Components/DbValues.cs and wwwroot/charts.js.
+// The Entity Framework model (EDMX) is in the EcoLoopData project.
+
 using EcoLoopWeb.Components;
 
 var builder = WebApplication.CreateBuilder(args);

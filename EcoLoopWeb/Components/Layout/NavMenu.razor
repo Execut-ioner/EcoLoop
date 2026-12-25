@@ -1,3 +1,5 @@
+@* Left menu that is shown on every page. Each NavLink opens one page of the application.
+   The small icons are CSS classes that are defined in NavMenu.razor.css. *@
 <div class="top-row ps-3 navbar navbar-dark">
     <div class="container-fluid">
         <a class="navbar-brand" href="">
@@ -11,6 +13,7 @@
 
 <div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
     <nav class="nav flex-column">
+        <!-- Overview: the dashboard (charts) and the reports (preset queries) -->
         <div class="eco-nav-section-label">Overview</div>
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
@@ -23,6 +26,7 @@
             </NavLink>
         </div>
 
+        <!-- Management: the main records of the database -->
         <div class="eco-nav-section-label">Management</div>
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="customers">
@@ -51,6 +55,7 @@
             </NavLink>
         </div>
 
+        <!-- Operations: daily work (loans, deposit money, washing) -->
         <div class="eco-nav-section-label">Operations</div>
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="loans">

@@ -1,3 +1,43 @@
+@*
+    Deposit Transactions page (function F9 of our proposal).
+    A transaction is a top-up, a deposit charge or a refund. The balance of the customer is not
+    typed anywhere: the UPDATE_BALANCE trigger of the database calculates it after every change.
+
+    @page        : the address of the page (/deposit-transactions)
+    @rendermode  : InteractiveServer = the buttons run the C# code below without reloading the page
+    @using       : EcoLoopData has the Entity Framework classes (DEPOSIT_TRANSACTION, CUSTOMER, LOAN ...) and the EcoLoopDBEntities context;
+                   System.Data.Entity is needed for Include (JOIN)
+    @inject      : JS lets the C# code call JavaScript (we use it for the "are you sure?" box before a delete)
+    @bind        : connects an input of the form to a C# field (typing in the input changes the field)
+    @onclick     : the C# method that runs when the button is clicked
+
+    LINQ / Entity Framework in this file and the SQL that runs on the database:
+      Where                               -> WHERE
+      OrderBy(Descending) / ThenBy        -> ORDER BY (Descending = DESC)
+      Include                             -> JOIN (also reads the related row, for example the customer of a loan)
+      Contains                            -> LIKE '%text%'
+      Find(id)                            -> WHERE primary key = id (NULL if there is no such row)
+      ToList                              -> runs the query on the database and brings the rows
+      Add + SaveChanges                   -> INSERT
+      change a field + SaveChanges        -> UPDATE
+      Remove + SaveChanges                -> DELETE
+
+    Signs used in this file:
+      @name  or  @( ... )                 : writes the value of a C# field or expression into the HTML
+      @if, @foreach                       : C# if and loop inside the HTML (for example one <tr> for every row)
+      c => c.Name                         : lambda = a small function: "for each row c, use c.Name"
+      () => Delete(c)                     : a lambda without a parameter: "when the button is clicked, call Delete(c)"
+      a ? b : c                           : short if-else: the value is b if a is true, otherwise c
+      $"Loan {id}"                        : a text with the value of a variable inside it
+      int?  DateTime?  string?            : a type with ? can also be NULL (empty)
+      var                                 : the compiler finds the type from the right side
+      new()                               : creates an empty object of the type on the left (for example an empty list)
+      using var db                        : the database connection is closed automatically when the method ends
+      async / await                       : the method waits for the answer of the browser (JavaScript) before it continues
+      try / catch                         : if the database gives an error, the catch part runs and shows the message
+
+    First part: HTML (form, search box, table).  Second part (@code): C# with Entity Framework and LINQ.
+*@
 @page "/deposit-transactions"
 @rendermode InteractiveServer
 @using EcoLoopData
@@ -6,6 +46,7 @@
 
 <h3>Deposit Transaction Management</h3>
 
+<!-- Success (green) or error (red) message of the last action -->
 @if (!string.IsNullOrEmpty(message))
 {
     <div class="alert @(isError ? "alert-danger" : "alert-success")">@message</div>
@@ -13,10 +54,12 @@
 
 <!-- Create / Edit Form -->
 <div class="card p-3 mb-4">
+    <!-- Title of the form: "Add" in add mode, "Edit" when a row is being edited -->
     <h5>@(editingId == null ? "Add New Deposit Transaction" : $"Edit Deposit Transaction (ID: {editingId})")</h5>
     <div class="row g-2">
         <div class="col-md-4">
             <label class="form-label mb-1">Customer</label>
+            <!-- Dropdown list of the customers in the database: the user picks one, no ID is typed (foreign key CustomerID) -->
             <select class="form-select" @bind="formModel.CustomerID" disabled="@(editingId != null)">
                 <option value="0">-- Select Customer --</option>
                 @foreach (var c in customers)
@@ -27,6 +70,7 @@
         </div>
         <div class="col-md-2">
             <label class="form-label mb-1">Type</label>
+            <!-- Dropdown list with the values that the CHECK constraint of this column allows (lists in DbValues.cs) -->
             <select class="form-select" @bind="formModel.Type" disabled="@(editingId != null)">
                 @foreach (var t in DbValues.TransactionTypes)
                 {
@@ -36,6 +80,7 @@
         </div>
         <div class="col-md-3">
             <label class="form-label mb-1">Loan @(formModel.Type == "top-up" ? "(not used for a top-up)" : "(required)")</label>
+            <!-- Dropdown list of the loans of the chosen customer (foreign key LoanID); a top-up has no loan -->
             <select class="form-select" @bind="formModel.LoanID" disabled="@(formModel.Type == "top-up" || editingId != null)">
                 <option value="">-- None --</option>
                 @foreach (var l in CustomerLoans())
@@ -51,6 +96,7 @@
 
         <div class="col-md-3">
             <label class="form-label mb-1">Payment Method (charge / refund: balance)</label>
+            <!-- Dropdown list with the values that the CHECK constraint of this column allows (lists in DbValues.cs) -->
             <select class="form-select" @bind="formModel.PaymentMethod">
                 @foreach (var p in DbValues.PaymentMethods)
                 {
@@ -63,6 +109,7 @@
             <input type="datetime-local" class="form-control" @bind="formModel.TransactionDateTime" />
         </div>
         <div class="col-md-3 d-flex align-items-end gap-2">
+            <!-- One button for two jobs: Add inserts a new record, Update saves the edited one -->
             <button class="btn btn-primary w-100" @onclick="Save">
                 @(editingId == null ? "Add" : "Update")
             </button>
@@ -100,6 +147,7 @@
         </tr>
     </thead>
     <tbody>
+        <!-- One table row for every record in the list -->
         @foreach (var t in transactions)
         {
             <tr>
@@ -111,6 +159,7 @@
                 <td><span class="status-badge @DbValues.Badge(t.Type)">@t.Type</span></td>
                 <td>@t.PaymentMethod</td>
                 <td>
+                    <!-- Edit copies this row into the form above; Delete removes the row -->
                     <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(t)">Edit</button>
                     <button class="btn btn-sm btn-danger" @onclick="() => Delete(t)">Delete</button>
                 </td>
@@ -120,6 +169,14 @@
 </table>
 
 @code {
+    // ---- data of the page ----
+    // transactions : rows of the table
+    // customers    : options of the Customer dropdown list
+    // loans        : all loans; the Loan dropdown list shows the loans of the chosen customer
+    // formModel    : the transaction in the form (the inputs are connected to it with @bind)
+    // editingId    : null = the form adds a new transaction; a number = it edits the transaction with that ID
+    // searchText   : text of the search box
+    // message      : text shown at the top of the page; isError = true makes it red
     private List<DEPOSIT_TRANSACTION> transactions = new();
     private List<CUSTOMER> customers = new();
     private List<LOAN> loans = new();
@@ -129,6 +186,7 @@
     private string? message;
     private bool isError = false;
 
+    // An empty transaction for the form: a top-up paid by card, dated now.
     private static DEPOSIT_TRANSACTION NewTransaction()
     {
         return new DEPOSIT_TRANSACTION
@@ -140,41 +198,52 @@
     }
 
     // only the loans of the selected customer
+    // (this Where runs on the list in memory, it does not go to the database)
     private List<LOAN> CustomerLoans()
     {
         return loans.Where(l => l.CustomerID == formModel.CustomerID).ToList();
     }
 
+    // Runs once when the page opens.
     protected override void OnInitialized()
     {
         LoadDropdowns();
         LoadList();
     }
 
+    // SELECT: reads the options of the dropdown lists.
     private void LoadDropdowns()
     {
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // customers ordered by name
             customers = db.CUSTOMERs.OrderBy(c => c.FirstName).ThenBy(c => c.LastName).ToList();
+            // all loans, newest first
             loans = db.LOANs.OrderByDescending(l => l.LoanID).ToList();
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // SELECT: reads the rows of the table from the database (uses the search box).
     private void LoadList()
     {
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
 
+            // start the query; Include = JOIN: it also reads the related rows (their names are shown in the table)
             var query = db.DEPOSIT_TRANSACTION
                 .Include(t => t.CUSTOMER)
                 .AsQueryable();
 
+            // the search box is not empty: add a WHERE filter (Contains = LIKE '%text%')
             if (!string.IsNullOrWhiteSpace(searchText))
             {
                 var term = searchText.Trim();
@@ -184,16 +253,20 @@
                     t.PaymentMethod.Contains(term));
             }
 
+            // newest first (ORDER BY ... DESC); ToList() runs the query on the database
             transactions = query.OrderByDescending(t => t.TransactionID).ToList();
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // Add / Update button: INSERTs a new row, or UPDATEs the row that is being edited.
     private void Save()
     {
+        // check the form before going to the database
         if (formModel.CustomerID == 0)
         {
             message = "Please select a customer.";
@@ -231,21 +304,26 @@
 
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // if the date box is empty, use the current time
             var date = formModel.TransactionDateTime;
             if (date == DateTime.MinValue)
                 date = DateTime.Now;
 
+            // add mode: INSERT a new row
             if (editingId == null)
             {
                 formModel.TransactionDateTime = date;
                 formModel.ModifiedAt = DateTime.Now;
+                // INSERT: Add puts the new row in the context, SaveChanges writes it to the database (the UPDATE_BALANCE trigger recalculates the balance)
                 db.DEPOSIT_TRANSACTION.Add(formModel);
                 db.SaveChanges();
                 ShowInfo("New deposit transaction added successfully. The balance was updated.");
             }
             else
             {
+                // edit mode: find the row by its primary key, then change its fields
                 var existing = db.DEPOSIT_TRANSACTION.Find(editingId);
                 if (existing != null)
                 {
@@ -253,24 +331,30 @@
                     existing.PaymentMethod = formModel.PaymentMethod;
                     existing.TransactionDateTime = date;
                     existing.ModifiedAt = DateTime.Now;
+                    // UPDATE: SaveChanges writes the changed fields to the database
                     db.SaveChanges();
                     ShowInfo("Deposit transaction updated successfully. The balance was updated.");
                 }
             }
 
+            // empty the form and read the table again
             ClearForm();
             LoadDropdowns();
             LoadList();
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // Edit button of a row: copies the values of the row into the form.
     private void SelectForEdit(DEPOSIT_TRANSACTION t)
     {
+        // remember which row is edited: the form is now in edit mode
         editingId = t.TransactionID;
+        // the form gets a copy of the row; the table changes only when Update is clicked
         formModel = new DEPOSIT_TRANSACTION
         {
             CustomerID = t.CustomerID,
@@ -282,18 +366,23 @@
         };
     }
 
+    // Delete button of a row: asks to confirm, then DELETEs the row (the trigger recalculates the balance).
     private async Task Delete(DEPOSIT_TRANSACTION t)
     {
+        // ask "are you sure?" with the confirm box of the browser (a JavaScript function); if the answer is no, stop
         bool ok = await JS.InvokeAsync<bool>("confirm",
             $"Delete transaction #{t.TransactionID} ({t.Type}, {t.Amount:N2} TL)? The customer's balance will be recalculated.");
         if (!ok) return;
 
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // find the row by its primary key
             var item = db.DEPOSIT_TRANSACTION.Find(t.TransactionID);
             if (item != null)
             {
+                // DELETE: Remove marks the row, SaveChanges deletes it from the database
                 db.DEPOSIT_TRANSACTION.Remove(item);
                 db.SaveChanges();
                 ShowInfo("Deposit transaction deleted successfully.");
@@ -303,28 +392,33 @@
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // Clear button: empties the search box and shows all rows again.
     private void ClearSearch()
     {
         searchText = "";
         LoadList();
     }
 
+    // Empties the form and goes back to add mode.
     private void ClearForm()
     {
         editingId = null;
         formModel = NewTransaction();
     }
 
+    // Shows a green success message at the top of the page.
     private void ShowInfo(string text)
     {
         message = text;
         isError = false;
     }
 
+    // Shows a red error message; ErrorText finds the real database message (CHECK, trigger ...).
     private void ShowError(Exception ex)
     {
         message = DbValues.ErrorText(ex);

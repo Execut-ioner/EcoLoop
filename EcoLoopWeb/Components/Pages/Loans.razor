@@ -1,3 +1,49 @@
+@*
+    Loans page (functions F5, F6 and F11 of our proposal).
+    F5  Lend a container: creates the loan and the deposit charge in one transaction (C10).
+    F6  Return a container: updates the loan and creates the refund in one transaction (C4, C10).
+    Also: mark a loan as lost (C5), check the overdue loans, filter the list (F11), delete a loan (C8).
+    The rules C1 and C3 are checked by the BORROW_RULES trigger of the database.
+
+    @page        : the address of the page (/loans)
+    @rendermode  : InteractiveServer = the buttons run the C# code below without reloading the page
+    @using       : EcoLoopData has the Entity Framework classes (LOAN, CUSTOMER, CONTAINER ...) and the EcoLoopDBEntities context;
+                   System.Data.Entity is needed for Include (JOIN)
+    @inject      : JS lets the C# code call JavaScript (we use it for the "are you sure?" box before a delete)
+    @bind        : connects an input of the form to a C# field (typing in the input changes the field)
+    @onclick     : the C# method that runs when the button is clicked
+
+    LINQ / Entity Framework in this file and the SQL that runs on the database:
+      Where                               -> WHERE
+      OrderBy(Descending) / ThenBy        -> ORDER BY (Descending = DESC)
+      Include                             -> JOIN (also reads the related row, for example the customer of a loan)
+      Contains                            -> LIKE '%text%'
+      Find(id)                            -> WHERE primary key = id (NULL if there is no such row)
+      FirstOrDefault                      -> the first row that fits (NULL if there is none)
+      ToList                              -> runs the query on the database and brings the rows
+      Add + SaveChanges                   -> INSERT
+      change a field + SaveChanges        -> UPDATE
+      Remove + SaveChanges                -> DELETE
+      BeginTransaction ... Commit         -> BEGIN TRANSACTION ... COMMIT (all changes are saved, or none)
+
+    Signs used in this file:
+      @name  or  @( ... )                 : writes the value of a C# field or expression into the HTML
+      @if, @foreach                       : C# if and loop inside the HTML (for example one <tr> for every row)
+      c => c.Name                         : lambda = a small function: "for each row c, use c.Name"
+      () => Delete(c)                     : a lambda without a parameter: "when the button is clicked, call Delete(c)"
+      a ? b : c                           : short if-else: the value is b if a is true, otherwise c
+      x ?? y                              : y is used when x is NULL
+      x?.Method()                         : the method is called only when x is not NULL
+      $"Loan {id}"                        : a text with the value of a variable inside it
+      int?  DateTime?  string?            : a type with ? can also be NULL (empty)
+      var                                 : the compiler finds the type from the right side
+      new()                               : creates an empty object of the type on the left (for example an empty list)
+      using var db                        : the database connection is closed automatically when the method ends
+      async / await                       : the method waits for the answer of the browser (JavaScript) before it continues
+      try / catch                         : if the database gives an error, the catch part runs and shows the message
+
+    First part: HTML (form, search box, table).  Second part (@code): C# with Entity Framework and LINQ.
+*@
 @page "/loans"
 @rendermode InteractiveServer
 @using EcoLoopData
@@ -6,11 +52,13 @@
 
 <h3>Loan Management</h3>
 
+<!-- Success (green) or error (red) message of the last action -->
 @if (!string.IsNullOrEmpty(message))
 {
     <div class="alert @(isError ? "alert-danger" : "alert-success")">@message</div>
 }
 
+<!-- The top form has two modes: lend a container, or (after Return is clicked) return a loan -->
 @if (returning == null)
 {
     <!-- New loan (borrowing, F5) -->
@@ -19,6 +67,7 @@
         <div class="row g-2">
             <div class="col-md-4">
                 <label class="form-label mb-1">Customer</label>
+                <!-- Dropdown list of the customers in the database: the user picks one, no ID is typed (foreign key CustomerID) -->
                 <select class="form-select" @bind="newCustomerId">
                     <option value="0">-- Select Customer --</option>
                     @foreach (var c in customers)
@@ -29,6 +78,7 @@
             </div>
             <div class="col-md-4">
                 <label class="form-label mb-1">Container (only containers waiting at a business)</label>
+                <!-- Dropdown list of the containers that wait at a business (foreign key ContainerID, rule C1) -->
                 <select class="form-select" @bind="newContainerId">
                     <option value="0">-- Select Container --</option>
                     @foreach (var c in availableContainers)
@@ -67,6 +117,7 @@ else
         <div class="row g-2">
             <div class="col-md-4">
                 <label class="form-label mb-1">Return Business</label>
+                <!-- Dropdown list of the partner businesses in the database: the user picks one, no ID is typed (foreign key) -->
                 <select class="form-select" @bind="returnBusinessId">
                     @foreach (var b in businesses)
                     {
@@ -80,6 +131,7 @@ else
             </div>
             <div class="col-md-2">
                 <label class="form-label mb-1">Condition</label>
+                <!-- Dropdown list with the values that the CHECK constraint of this column allows (lists in DbValues.cs) -->
                 <select class="form-select" @bind="returnCondition">
                     @foreach (var rc in DbValues.ReturnConditions)
                     {
@@ -127,6 +179,7 @@ else
         </div>
         <div class="col-md-2">
             <label class="form-label mb-1">Status</label>
+            <!-- Dropdown list with the values that the CHECK constraint of this column allows (lists in DbValues.cs) -->
             <select class="form-select" @bind="statusFilter">
                 <option value="">all</option>
                 @foreach (var st in DbValues.LoanStatuses)
@@ -170,6 +223,7 @@ else
         </tr>
     </thead>
     <tbody>
+        <!-- One table row for every record in the list -->
         @foreach (var l in loans)
         {
             <tr>
@@ -186,6 +240,7 @@ else
                 <td>@(l.ReturnCondition ?? "-")</td>
                 <td>@(l.RefundAmount.HasValue ? l.RefundAmount.Value.ToString("N2") : "-")</td>
                 <td class="text-nowrap">
+                    <!-- Return and Lost are shown only for loans that are not finished -->
                     @if (l.Status == "open" || l.Status == "overdue")
                     {
                         <button class="btn btn-sm btn-success me-1" @onclick="() => StartReturn(l)">Return</button>
@@ -199,6 +254,11 @@ else
 </table>
 
 @code {
+    // ---- data of the page ----
+    // loans               : rows of the table
+    // customers           : options of the Customer dropdown list
+    // availableContainers : options of the Container dropdown list (only containers at a business)
+    // businesses          : options of the Return Business dropdown list
     private List<LOAN> loans = new();
     private List<CUSTOMER> customers = new();
     private List<CONTAINER> availableContainers = new();
@@ -234,6 +294,7 @@ else
         return null;
     }
 
+    // Name of the business where the chosen container waits (shown in the form).
     private string SelectedBusinessName()
     {
         var container = SelectedContainer();
@@ -241,6 +302,7 @@ else
         return container.PARTNER_BUSINESS.Name;
     }
 
+    // Deposit of the chosen container: 50 TL for a cup, 100 TL for a food box (C2).
     private string SelectedDeposit()
     {
         var container = SelectedContainer();
@@ -248,25 +310,31 @@ else
         return DbValues.DepositFor(container.ContainerType).ToString("N2");
     }
 
+    // Refund that the customer gets with the chosen return date and condition (C4).
     private decimal RefundPreview()
     {
         if (returning == null) return 0;
         return DbValues.RefundFor(returning.DepositAmount, returning.BorrowDateTime, returnDate, returnCondition);
     }
 
+    // Runs once when the page opens.
     protected override void OnInitialized()
     {
         LoadDropdowns();
         LoadList();
     }
 
+    // SELECT: reads the options of the dropdown lists.
     private void LoadDropdowns()
     {
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // customers and partner businesses, ordered by name
             customers = db.CUSTOMERs.OrderBy(c => c.FirstName).ThenBy(c => c.LastName).ToList();
             businesses = db.PARTNER_BUSINESS.OrderBy(b => b.Name).ToList();
+            // C1: only a container that waits at a business can be lent; Include also reads its business (JOIN)
             availableContainers = db.CONTAINERs
                 .Include(c => c.PARTNER_BUSINESS)
                 .Where(c => c.Status == "at business")
@@ -275,16 +343,22 @@ else
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // SELECT: reads the rows of the table from the database (uses the search box and the filters).
     private void LoadList()
     {
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
 
+            // start the query; Include = JOIN: also read the customer, the container and the two businesses of each loan
+            // (LOAN has two foreign keys to PARTNER_BUSINESS; Entity Framework named them
+            //  PARTNER_BUSINESS = the issue business and PARTNER_BUSINESS1 = the return business)
             var query = db.LOANs
                 .Include(l => l.CUSTOMER)
                 .Include(l => l.CONTAINER)
@@ -320,10 +394,12 @@ else
                 query = query.Where(l => l.BorrowDateTime < end);
             }
 
+            // newest first (ORDER BY ... DESC); ToList() runs the query on the database
             loans = query.OrderByDescending(l => l.LoanID).ToList();
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
@@ -333,6 +409,7 @@ else
     // UPDATE_BALANCE trigger: takes the deposit from the balance, no negative balance (C2).
     private void Lend()
     {
+        // check that a customer and a container are chosen
         var selectedContainer = SelectedContainer();
         if (newCustomerId == 0 || selectedContainer == null)
         {
@@ -341,6 +418,7 @@ else
             return;
         }
 
+        // find the chosen customer in the list of the dropdown
         var customer = customers.First(c => c.CustomerID == newCustomerId);
         // C2: the customer needs enough balance for the deposit
         var deposit = DbValues.DepositFor(selectedContainer.ContainerType);
@@ -353,23 +431,29 @@ else
 
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // start a transaction: the changes below are saved all together, or none of them is saved
             using var transaction = db.Database.BeginTransaction();
+            // the same time is written to every row that changes
             var now = DateTime.Now;
 
+            // step 1: the new LOAN row with the status "open"
             var loan = new LOAN
             {
                 CustomerID = newCustomerId,
                 ContainerID = selectedContainer.ContainerID,
-                IssueBusinessID = selectedContainer.BusinessID.Value,
+                IssueBusinessID = selectedContainer.PARTNER_BUSINESS.BusinessID,   // the business where the container waits
                 BorrowDateTime = now,
                 DepositAmount = deposit,
                 Status = "open",
                 ModifiedAt = now
             };
+            // INSERT the loan (the BORROW_RULES trigger runs now); after SaveChanges loan.LoanID has the new ID
             db.LOANs.Add(loan);
             db.SaveChanges();
 
+            // step 2: INSERT the deposit charge of this loan (the UPDATE_BALANCE trigger lowers the balance)
             db.DEPOSIT_TRANSACTION.Add(new DEPOSIT_TRANSACTION
             {
                 CustomerID = newCustomerId,
@@ -382,8 +466,10 @@ else
             });
             db.SaveChanges();
 
+            // no error happened: make all the changes permanent
             transaction.Commit();
             ShowInfo($"Loan #{loan.LoanID} created. {deposit:N2} TL deposit taken from the balance.");
+            // empty the form and read the lists again
             newCustomerId = 0;
             newContainerId = 0;
             LoadDropdowns();
@@ -391,10 +477,12 @@ else
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // Return button of a row: opens the return form for this loan.
     private void StartReturn(LOAN l)
     {
         returning = l;
@@ -404,6 +492,7 @@ else
         message = null;
     }
 
+    // Cancel button of the return form: closes it.
     private void CancelReturn()
     {
         returning = null;
@@ -423,10 +512,14 @@ else
 
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // start a transaction: the changes below are saved all together, or none of them is saved
             using var transaction = db.Database.BeginTransaction();
+            // the same time is written to every row that changes
             var now = DateTime.Now;
 
+            // read the loan again and check that it is still open
             var loan = db.LOANs.Find(returning.LoanID);
             if (loan == null || (loan.Status != "open" && loan.Status != "overdue"))
             {
@@ -435,6 +528,7 @@ else
                 return;
             }
 
+            // step 1: calculate the refund (C4) and UPDATE the loan as returned
             var refund = DbValues.RefundFor(loan.DepositAmount, loan.BorrowDateTime, returnDate, returnCondition);
             loan.Status = "returned";
             loan.ReturnBusinessID = returnBusinessId;
@@ -442,8 +536,10 @@ else
             loan.ReturnCondition = returnCondition;
             loan.RefundAmount = refund;
             loan.ModifiedAt = now;
+            // UPDATE: SaveChanges writes the changed fields to the database
             db.SaveChanges();
 
+            // step 2: INSERT the refund (the UPDATE_BALANCE trigger raises the balance)
             db.DEPOSIT_TRANSACTION.Add(new DEPOSIT_TRANSACTION
             {
                 CustomerID = loan.CustomerID,
@@ -456,14 +552,17 @@ else
             });
             db.SaveChanges();
 
+            // no error happened: make all the changes permanent
             transaction.Commit();
             ShowInfo($"Loan #{loan.LoanID} returned. {refund:N2} TL refunded to the balance; the container is now in washing.");
+            // close the return form and read the lists again
             returning = null;
             LoadDropdowns();
             LoadList();
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
@@ -472,18 +571,22 @@ else
     // RETURN_CONTAINER trigger: the container becomes "lost".
     private async Task MarkLost(LOAN l)
     {
+        // ask "are you sure?" with the confirm box of the browser (a JavaScript function); if the answer is no, stop
         bool ok = await JS.InvokeAsync<bool>("confirm",
             $"Mark loan #{l.LoanID} as lost? The deposit is not refunded and container #{l.ContainerID} becomes lost.");
         if (!ok) return;
 
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // find the loan by its primary key
             var loan = db.LOANs.Find(l.LoanID);
             if (loan != null)
             {
                 loan.Status = "lost";
                 loan.ModifiedAt = DateTime.Now;
+                // UPDATE: SaveChanges writes the changed fields to the database
                 db.SaveChanges();
                 ShowInfo($"Loan #{loan.LoanID} marked as lost.");
                 LoadList();
@@ -491,6 +594,7 @@ else
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
@@ -501,15 +605,20 @@ else
     {
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // the same time is written to every row that changes
             var now = DateTime.Now;
+            // a loan borrowed before dueLimit is late; before lostLimit it is lost
             var dueLimit = now.AddDays(-14);
             var lostLimit = now.AddDays(-44);
 
+            // SELECT the unfinished loans that are past the due date
             var late = db.LOANs
                 .Where(l => (l.Status == "open" || l.Status == "overdue") && l.BorrowDateTime < dueLimit)
                 .ToList();
 
+            // change the status of each late loan and count the changes
             int overdue = 0;
             int lost = 0;
             foreach (var loan in late)
@@ -530,6 +639,7 @@ else
                 }
                 loan.ModifiedAt = now;
             }
+            // SaveChanges writes the changes to the database
             db.SaveChanges();
 
             ShowInfo($"{overdue} loan(s) marked as overdue, {lost} loan(s) marked as lost.");
@@ -537,6 +647,7 @@ else
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
@@ -545,18 +656,23 @@ else
     // If the container is still with the customer, it goes back to washing.
     private async Task Delete(LOAN l)
     {
+        // ask "are you sure?" with the confirm box of the browser (a JavaScript function); if the answer is no, stop
         bool ok = await JS.InvokeAsync<bool>("confirm",
             $"Delete loan #{l.LoanID}? Its deposit transactions will also be deleted.");
         if (!ok) return;
 
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // start a transaction: the changes below are saved all together, or none of them is saved
             using var transaction = db.Database.BeginTransaction();
 
+            // find the loan by its primary key
             var loan = db.LOANs.Find(l.LoanID);
             if (loan != null)
             {
+                // the container of an unfinished loan is still with the customer: send it to washing
                 if (loan.Status == "open" || loan.Status == "overdue")
                 {
                     var container = db.CONTAINERs.Find(loan.ContainerID);
@@ -568,12 +684,15 @@ else
                     }
                 }
 
+                // DELETE: Remove marks the row, SaveChanges deletes it from the database
                 db.LOANs.Remove(loan);
                 db.SaveChanges();
             }
 
+            // no error happened: make all the changes permanent
             transaction.Commit();
             ShowInfo("Loan and its deposit transactions deleted successfully.");
+            // if the return form was open for this loan, close it
             if (returning != null && returning.LoanID == l.LoanID)
                 returning = null;
             LoadDropdowns();
@@ -581,10 +700,12 @@ else
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // Clear button: empties the search box and the filters, then shows all rows again.
     private void ClearSearch()
     {
         searchText = "";
@@ -606,7 +727,9 @@ else
 
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // SELECT the unfinished loan of this container, with its customer and container (JOIN)
             int containerId = qrContainerId.Value;
             var loan = db.LOANs
                 .Include(l => l.CUSTOMER)
@@ -620,21 +743,25 @@ else
                 return;
             }
 
+            // open the return form for the loan that was found
             StartReturn(loan);
             qrContainerId = null;
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // Shows a green success message at the top of the page.
     private void ShowInfo(string text)
     {
         message = text;
         isError = false;
     }
 
+    // Shows a red error message; ErrorText finds the real database message (CHECK, trigger ...).
     private void ShowError(Exception ex)
     {
         message = DbValues.ErrorText(ex);

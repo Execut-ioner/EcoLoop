@@ -1,3 +1,44 @@
+@*
+    Partner Businesses page (function F3 of our proposal).
+    Lists the cafes, restaurants and canteens and lets the user add, edit, delete and search them.
+    The Stock column comes from the BUSINESS_STOCK view (C7).
+    A business that has loans and containers can be deleted too (C8).
+
+    @page        : the address of the page (/partner-businesses)
+    @rendermode  : InteractiveServer = the buttons run the C# code below without reloading the page
+    @using       : EcoLoopData has the Entity Framework classes (PARTNER_BUSINESS, LOAN ...) and the EcoLoopDBEntities context
+    @inject      : JS lets the C# code call JavaScript (we use it for the "are you sure?" box before a delete)
+    @bind        : connects an input of the form to a C# field (typing in the input changes the field)
+    @onclick     : the C# method that runs when the button is clicked
+
+    LINQ / Entity Framework in this file and the SQL that runs on the database:
+      Where                               -> WHERE
+      OrderByDescending                   -> ORDER BY (Descending = DESC)
+      Contains                            -> LIKE '%text%'
+      Find(id)                            -> WHERE primary key = id (NULL if there is no such row)
+      ToList                              -> runs the query on the database and brings the rows
+      Add + SaveChanges                   -> INSERT
+      change a field + SaveChanges        -> UPDATE
+      Remove + SaveChanges                -> DELETE
+      BeginTransaction ... Commit         -> BEGIN TRANSACTION ... COMMIT (all changes are saved, or none)
+
+    Signs used in this file:
+      @name  or  @( ... )                 : writes the value of a C# field or expression into the HTML
+      @if, @foreach                       : C# if and loop inside the HTML (for example one <tr> for every row)
+      c => c.Name                         : lambda = a small function: "for each row c, use c.Name"
+      () => Delete(c)                     : a lambda without a parameter: "when the button is clicked, call Delete(c)"
+      a ? b : c                           : short if-else: the value is b if a is true, otherwise c
+      x ?? y                              : y is used when x is NULL
+      $"Loan {id}"                        : a text with the value of a variable inside it
+      int?  DateTime?  string?            : a type with ? can also be NULL (empty)
+      var                                 : the compiler finds the type from the right side
+      new()                               : creates an empty object of the type on the left (for example an empty list)
+      using var db                        : the database connection is closed automatically when the method ends
+      async / await                       : the method waits for the answer of the browser (JavaScript) before it continues
+      try / catch                         : if the database gives an error, the catch part runs and shows the message
+
+    First part: HTML (form, search box, table).  Second part (@code): C# with Entity Framework and LINQ.
+*@
 @page "/partner-businesses"
 @rendermode InteractiveServer
 @using EcoLoopData
@@ -5,6 +46,7 @@
 
 <h3>Partner Business Management</h3>
 
+<!-- Success (green) or error (red) message of the last action -->
 @if (!string.IsNullOrEmpty(message))
 {
     <div class="alert @(isError ? "alert-danger" : "alert-success")">@message</div>
@@ -12,6 +54,7 @@
 
 <!-- Create / Edit Form -->
 <div class="card p-3 mb-4">
+    <!-- Title of the form: "Add" in add mode, "Edit" when a row is being edited -->
     <h5>@(editingId == null ? "Add New Partner Business" : $"Edit Partner Business (ID: {editingId})")</h5>
     <div class="row g-2">
         <div class="col-md-4">
@@ -20,6 +63,7 @@
         </div>
         <div class="col-md-3">
             <label class="form-label mb-1">Type</label>
+            <!-- Dropdown list with the values that the CHECK constraint of this column allows (lists in DbValues.cs) -->
             <select class="form-select" @bind="formModel.Type">
                 @foreach (var t in DbValues.BusinessTypes)
                 {
@@ -45,6 +89,7 @@
             <input class="form-control" placeholder="Phone number" @bind="formModel.ContactPhone" />
         </div>
         <div class="col-md-3 d-flex align-items-end gap-2">
+            <!-- One button for two jobs: Add inserts a new record, Update saves the edited one -->
             <button class="btn btn-primary w-100" @onclick="Save">
                 @(editingId == null ? "Add" : "Update")
             </button>
@@ -79,6 +124,7 @@
         </tr>
     </thead>
     <tbody>
+        <!-- One table row for every record in the list -->
         @foreach (var b in businesses)
         {
             <tr>
@@ -91,6 +137,7 @@
                 <td>@b.JoinDate.ToString("dd.MM.yyyy")</td>
                 <td>@StockOf(b.BusinessID)</td>
                 <td>
+                    <!-- Edit copies this row into the form above; Delete removes the row -->
                     <button class="btn btn-sm btn-warning me-1" @onclick="() => SelectForEdit(b)">Edit</button>
                     <button class="btn btn-sm btn-danger" @onclick="() => Delete(b)">Delete</button>
                 </td>
@@ -100,6 +147,13 @@
 </table>
 
 @code {
+    // ---- data of the page ----
+    // businesses : rows of the table
+    // stock      : rows of the BUSINESS_STOCK view (available containers of each business)
+    // formModel  : the business in the form (the inputs are connected to it with @bind)
+    // editingId  : null = the form adds a new business; a number = it edits the business with that ID
+    // searchText : text of the search box
+    // message    : text shown at the top of the page; isError = true makes it red
     private List<PARTNER_BUSINESS> businesses = new();
     private List<BUSINESS_STOCK> stock = new();
     private PARTNER_BUSINESS formModel = new PARTNER_BUSINESS { Type = "cafe", JoinDate = DateTime.Today };
@@ -108,19 +162,24 @@
     private string? message;
     private bool isError = false;
 
+    // Runs once when the page opens.
     protected override void OnInitialized()
     {
         LoadList();
     }
 
+    // SELECT: reads the rows of the table from the database (uses the search box).
     private void LoadList()
     {
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
 
+            // start the query (it is sent to the database later, at ToList)
             var query = db.PARTNER_BUSINESS.AsQueryable();
 
+            // the search box is not empty: add a WHERE filter (Contains = LIKE '%text%')
             if (!string.IsNullOrWhiteSpace(searchText))
             {
                 var term = searchText.Trim();
@@ -131,6 +190,7 @@
                     b.Address.Contains(term));
             }
 
+            // newest first (ORDER BY ... DESC); ToList() runs the query on the database
             businesses = query.OrderByDescending(b => b.BusinessID).ToList();
 
             // AvailableStock comes from the BUSINESS_STOCK view (C7)
@@ -138,22 +198,27 @@
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // Finds the available stock of one business in the rows of the BUSINESS_STOCK view.
     private int StockOf(int businessId)
     {
         foreach (var s in stock)
         {
             if (s.BusinessID == businessId)
+                // AvailableStock can be NULL in the view; "?? 0" turns NULL into 0
                 return s.AvailableStock ?? 0;
         }
         return 0;
     }
 
+    // Add / Update button: INSERTs a new row, or UPDATEs the row that is being edited.
     private void Save()
     {
+        // check the form before going to the database
         if (string.IsNullOrWhiteSpace(formModel.Name) ||
             string.IsNullOrWhiteSpace(formModel.District) ||
             string.IsNullOrWhiteSpace(formModel.Address) ||
@@ -166,23 +231,26 @@
 
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
-            var joinDate = formModel.JoinDate;
 
+            // add mode: INSERT a new row
             if (editingId == null)
             {
+                // Trim removes the spaces at the start and at the end of the texts
                 formModel.Name = formModel.Name.Trim();
                 formModel.District = formModel.District.Trim();
                 formModel.Address = formModel.Address.Trim();
                 formModel.ContactPhone = formModel.ContactPhone.Trim();
-                formModel.JoinDate = joinDate;
                 formModel.ModifiedAt = DateTime.Now;
+                // INSERT: Add puts the new row in the context, SaveChanges writes it to the database
                 db.PARTNER_BUSINESS.Add(formModel);
                 db.SaveChanges();
                 ShowInfo("New partner business added successfully.");
             }
             else
             {
+                // edit mode: find the row by its primary key, then change its fields
                 var existing = db.PARTNER_BUSINESS.Find(editingId);
                 if (existing != null)
                 {
@@ -191,25 +259,31 @@
                     existing.District = formModel.District.Trim();
                     existing.Address = formModel.Address.Trim();
                     existing.ContactPhone = formModel.ContactPhone.Trim();
-                    existing.JoinDate = joinDate;
+                    existing.JoinDate = formModel.JoinDate;
                     existing.ModifiedAt = DateTime.Now;
+                    // UPDATE: SaveChanges writes the changed fields to the database
                     db.SaveChanges();
                     ShowInfo("Partner business updated successfully.");
                 }
             }
 
+            // empty the form and read the table again
             ClearForm();
             LoadList();
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // Edit button of a row: copies the values of the row into the form.
     private void SelectForEdit(PARTNER_BUSINESS b)
     {
+        // remember which row is edited: the form is now in edit mode
         editingId = b.BusinessID;
+        // the form gets a copy of the row; the table changes only when Update is clicked
         formModel = new PARTNER_BUSINESS
         {
             Name = b.Name,
@@ -227,13 +301,16 @@
     // The staff users (APP_USER) of the business are deleted by CASCADE.
     private async Task Delete(PARTNER_BUSINESS b)
     {
+        // ask "are you sure?" with the confirm box of the browser (a JavaScript function); if the answer is no, stop
         bool ok = await JS.InvokeAsync<bool>("confirm",
             $"Delete {b.Name}? Its loans and staff accounts will also be deleted, and its containers will be sent to washing.");
         if (!ok) return;
 
         try
         {
+            // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
+            // start a transaction: the changes below are saved all together, or none of them is saved
             using var transaction = db.Database.BeginTransaction();
 
             // 1. containers waiting at this business go to washing
@@ -245,7 +322,8 @@
                 container.ModifiedAt = DateTime.Now;
             }
 
-            // 2. delete the loans of this business (issued or returned here)
+            // 2. delete the loans of this business (issued or returned here);
+            //    the deposit transactions of these loans are deleted by ON DELETE CASCADE
             var loans = db.LOANs
                 .Where(l => l.IssueBusinessID == b.BusinessID || l.ReturnBusinessID == b.BusinessID)
                 .ToList();
@@ -259,43 +337,52 @@
                     container.BusinessID = null;
                     container.ModifiedAt = DateTime.Now;
                 }
+                // DELETE: Remove marks the row, SaveChanges deletes it from the database
                 db.LOANs.Remove(loan);
             }
+            // SaveChanges writes the changes to the database
             db.SaveChanges();
 
             // 3. delete the business
             var business = db.PARTNER_BUSINESS.Find(b.BusinessID);
+            // DELETE: Remove marks the row, SaveChanges deletes it from the database
             db.PARTNER_BUSINESS.Remove(business);
             db.SaveChanges();
 
+            // no error happened: make all the changes permanent
             transaction.Commit();
             ShowInfo("Partner business and related records deleted successfully.");
             LoadList();
         }
         catch (Exception ex)
         {
+            // the database gave an error (for example a CHECK constraint or a trigger): show it on the page
             ShowError(ex);
         }
     }
 
+    // Clear button: empties the search box and shows all rows again.
     private void ClearSearch()
     {
         searchText = "";
         LoadList();
     }
 
+    // Empties the form and goes back to add mode.
     private void ClearForm()
     {
         editingId = null;
         formModel = new PARTNER_BUSINESS { Type = "cafe", JoinDate = DateTime.Today };
     }
 
+    // Shows a green success message at the top of the page.
     private void ShowInfo(string text)
     {
         message = text;
         isError = false;
     }
 
+    // Shows a red error message; ErrorText finds the real database message (CHECK, trigger ...).
     private void ShowError(Exception ex)
     {
         message = DbValues.ErrorText(ex);
