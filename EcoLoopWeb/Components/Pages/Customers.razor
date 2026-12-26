@@ -249,9 +249,8 @@
         };
     }
 
-    // C8: delete a customer who has loans and deposit transactions.
-    // The loans are deleted by ON DELETE CASCADE.
-    // DEPOSIT_TRANSACTION.CustomerID has no cascade, so we delete them ourselves.
+    // C8: no ON DELETE CASCADE in the database; delete related deposit transactions and loans
+    // in one transaction before deleting the customer.
     private async Task Delete(CUSTOMER c)
     {
         // ask "are you sure?" with the confirm box of the browser (a JavaScript function); if the answer is no, stop
@@ -267,32 +266,43 @@
             using var transaction = db.Database.BeginTransaction();
 
             // 1. containers that the customer still has go back to washing
-            var openLoans = db.LOANs
-                .Where(l => l.CustomerID == c.CustomerID && (l.Status == "open" || l.Status == "overdue"))
-                .ToList();
-            foreach (var loan in openLoans)
+            var customerLoans = db.LOANs.Where(l => l.CustomerID == c.CustomerID).ToList();
+            foreach (var loan in customerLoans)
             {
-                var container = db.CONTAINERs.Find(loan.ContainerID);
-                container.Status = "in washing";
-                container.BusinessID = null;
-                container.ModifiedAt = DateTime.Now;
+                if (loan.Status == "open" || loan.Status == "overdue")
+                {
+                    var container = db.CONTAINERs.Find(loan.ContainerID);
+                    if (container != null)
+                    {
+                        container.Status = "in washing";
+                        container.BusinessID = null;
+                        container.ModifiedAt = DateTime.Now;
+                    }
+                }
             }
 
             // 2. delete the customer's deposit transactions
             var customerTransactions = db.DEPOSIT_TRANSACTION.Where(t => t.CustomerID == c.CustomerID).ToList();
             foreach (var t in customerTransactions)
             {
-                // DELETE: Remove marks the row, SaveChanges deletes it from the database
                 db.DEPOSIT_TRANSACTION.Remove(t);
             }
-            // SaveChanges writes the changes to the database
             db.SaveChanges();
 
-            // 3. delete the customer (the loans are deleted by CASCADE)
-            var customer = db.CUSTOMERs.Find(c.CustomerID);
-            // DELETE: Remove marks the row, SaveChanges deletes it from the database
-            db.CUSTOMERs.Remove(customer);
+            // 3. delete the customer's loans
+            foreach (var loan in customerLoans)
+            {
+                db.LOANs.Remove(loan);
+            }
             db.SaveChanges();
+
+            // 4. delete the customer itself
+            var customer = db.CUSTOMERs.Find(c.CustomerID);
+            if (customer != null)
+            {
+                db.CUSTOMERs.Remove(customer);
+                db.SaveChanges();
+            }
 
             // no error happened: make all the changes permanent
             transaction.Commit();

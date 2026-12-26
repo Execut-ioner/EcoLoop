@@ -1,7 +1,7 @@
 @*
     Washing Facilities page (function F8 of our proposal).
     Lists the washing facilities and lets the user add, edit, delete and search them.
-    Deleting a facility also deletes its cleaning cycles (ON DELETE CASCADE, C8).
+    Deleting a facility also deletes its cleaning cycles in one transaction (C8).
 
     @page        : the address of the page (/washing-facilities)
     @rendermode  : InteractiveServer = the buttons run the C# code below without reloading the page
@@ -253,7 +253,7 @@
         };
     }
 
-    // C8: the facility's cleaning cycles are deleted by ON DELETE CASCADE.
+    // C8: no ON DELETE CASCADE in the database; delete the facility's cleaning cycles first in one transaction.
     private async Task Delete(WASHING_FACILITY f)
     {
         // ask "are you sure?" with the confirm box of the browser (a JavaScript function); if the answer is no, stop
@@ -265,16 +265,29 @@
         {
             // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
-            // find the row by its primary key
+            // start a transaction: the changes below are saved all together, or none of them is saved
+            using var transaction = db.Database.BeginTransaction();
+
+            // 1. delete cleaning cycles performed at this facility
+            var cycles = db.CLEANING_CYCLE.Where(cc => cc.FacilityID == f.FacilityID).ToList();
+            foreach (var cc in cycles)
+            {
+                db.CLEANING_CYCLE.Remove(cc);
+            }
+            db.SaveChanges();
+
+            // 2. delete the washing facility itself
             var item = db.WASHING_FACILITY.Find(f.FacilityID);
             if (item != null)
             {
-                // DELETE: Remove marks the row, SaveChanges deletes it from the database
                 db.WASHING_FACILITY.Remove(item);
                 db.SaveChanges();
-                ShowInfo("Washing facility and its cleaning cycles deleted successfully.");
-                LoadList();
             }
+
+            // no error happened: make all the changes permanent
+            transaction.Commit();
+            ShowInfo("Washing facility and its cleaning cycles deleted successfully.");
+            LoadList();
         }
         catch (Exception ex)
         {

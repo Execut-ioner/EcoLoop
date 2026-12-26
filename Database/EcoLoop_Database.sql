@@ -79,7 +79,7 @@ CREATE TABLE CUP
   HasLid       BIT       NOT NULL DEFAULT 1,
   ModifiedAt   DATETIME  NOT NULL DEFAULT GETDATE(),
   PRIMARY KEY (ContainerID),
-  FOREIGN KEY (ContainerID) REFERENCES CONTAINER(ContainerID) ON DELETE CASCADE );
+  FOREIGN KEY (ContainerID) REFERENCES CONTAINER(ContainerID) );
 GO
 
 -- FOOD_BOX: subclass of CONTAINER. Its primary key is also the foreign key to CONTAINER.
@@ -89,13 +89,12 @@ CREATE TABLE FOOD_BOX
   IsMicrowaveSafe   BIT       NOT NULL DEFAULT 0,
   ModifiedAt        DATETIME  NOT NULL DEFAULT GETDATE(),
   PRIMARY KEY (ContainerID),
-  FOREIGN KEY (ContainerID) REFERENCES CONTAINER(ContainerID) ON DELETE CASCADE );
+  FOREIGN KEY (ContainerID) REFERENCES CONTAINER(ContainerID) );
 GO
 
 -- LOAN: one borrowing of one container by one customer.
 -- The return columns stay NULL until the loan is returned (last CHECK).
--- The two foreign keys to PARTNER_BUSINESS have no CASCADE (SQL Server does not
--- allow two cascade paths); the application deletes these loans itself (C8).
+-- No ON DELETE CASCADE is used in the database; the application deletes related rows in a transaction (C8).
 CREATE TABLE LOAN
 ( LoanID            INT IDENTITY(1,1) NOT NULL,
   CustomerID        INT               NOT NULL,
@@ -112,8 +111,8 @@ CREATE TABLE LOAN
   RefundAmount      DECIMAL(10,2)     NULL,
   ModifiedAt        DATETIME          NOT NULL DEFAULT GETDATE(),
   PRIMARY KEY (LoanID),
-  FOREIGN KEY (CustomerID)       REFERENCES CUSTOMER(CustomerID) ON DELETE CASCADE,
-  FOREIGN KEY (ContainerID)      REFERENCES CONTAINER(ContainerID) ON DELETE CASCADE,
+  FOREIGN KEY (CustomerID)       REFERENCES CUSTOMER(CustomerID),
+  FOREIGN KEY (ContainerID)      REFERENCES CONTAINER(ContainerID),
   FOREIGN KEY (IssueBusinessID)  REFERENCES PARTNER_BUSINESS(BusinessID),
   FOREIGN KEY (ReturnBusinessID) REFERENCES PARTNER_BUSINESS(BusinessID),
   CHECK (ReturnDateTime >= BorrowDateTime),
@@ -125,8 +124,7 @@ GO
 
 -- DEPOSIT_TRANSACTION: money of a customer: top-up, deposit charge or refund.
 -- A top-up has no loan; a charge or a refund must have a loan (last CHECK).
--- CustomerID has no CASCADE (it would be a second cascade path, through LOAN);
--- the application deletes the transactions of a customer itself (C8).
+-- No ON DELETE CASCADE is used in the database; the application deletes related rows in a transaction (C8).
 CREATE TABLE DEPOSIT_TRANSACTION
 ( TransactionID        INT IDENTITY(1,1) NOT NULL,
   CustomerID           INT               NOT NULL,
@@ -140,7 +138,7 @@ CREATE TABLE DEPOSIT_TRANSACTION
   ModifiedAt           DATETIME          NOT NULL DEFAULT GETDATE(),
   PRIMARY KEY (TransactionID),
   FOREIGN KEY (CustomerID) REFERENCES CUSTOMER(CustomerID),
-  FOREIGN KEY (LoanID)     REFERENCES LOAN(LoanID) ON DELETE CASCADE,
+  FOREIGN KEY (LoanID)     REFERENCES LOAN(LoanID),
   CHECK ((Type = 'top-up' AND LoanID IS NULL)
       OR (Type <> 'top-up' AND LoanID IS NOT NULL)) );
 GO
@@ -158,8 +156,8 @@ CREATE TABLE CLEANING_CYCLE
   ModifiedAt   DATETIME          NOT NULL DEFAULT GETDATE(),
   PRIMARY KEY (CycleID),
   UNIQUE (ContainerID, CycleNumber),
-  FOREIGN KEY (ContainerID) REFERENCES CONTAINER(ContainerID) ON DELETE CASCADE,
-  FOREIGN KEY (FacilityID)  REFERENCES WASHING_FACILITY(FacilityID) ON DELETE CASCADE );
+  FOREIGN KEY (ContainerID) REFERENCES CONTAINER(ContainerID),
+  FOREIGN KEY (FacilityID)  REFERENCES WASHING_FACILITY(FacilityID) );
 GO
 
 -- APP_USER: a user of the application. Only the hash of the password is stored.
@@ -175,7 +173,7 @@ CREATE TABLE APP_USER
   ModifiedAt    DATETIME          NOT NULL DEFAULT GETDATE(),
   PRIMARY KEY (UserID),
   UNIQUE (Username),
-  FOREIGN KEY (BusinessID) REFERENCES PARTNER_BUSINESS(BusinessID) ON DELETE CASCADE,
+  FOREIGN KEY (BusinessID) REFERENCES PARTNER_BUSINESS(BusinessID),
   CHECK ((Role = 'admin' AND BusinessID IS NULL)
       OR (Role = 'staff' AND BusinessID IS NOT NULL)) );
 GO

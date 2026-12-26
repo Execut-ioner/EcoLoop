@@ -652,7 +652,7 @@ else
         }
     }
 
-    // C8: the deposit transactions of the loan are deleted by ON DELETE CASCADE.
+    // C8: no ON DELETE CASCADE in the database; delete the loan's deposit transactions first in one transaction.
     // If the container is still with the customer, it goes back to washing.
     private async Task Delete(LOAN l)
     {
@@ -672,7 +672,7 @@ else
             var loan = db.LOANs.Find(l.LoanID);
             if (loan != null)
             {
-                // the container of an unfinished loan is still with the customer: send it to washing
+                // 1. the container of an unfinished loan is still with the customer: send it to washing
                 if (loan.Status == "open" || loan.Status == "overdue")
                 {
                     var container = db.CONTAINERs.Find(loan.ContainerID);
@@ -684,7 +684,15 @@ else
                     }
                 }
 
-                // DELETE: Remove marks the row, SaveChanges deletes it from the database
+                // 2. delete deposit transactions belonging to this loan
+                var loanTransactions = db.DEPOSIT_TRANSACTION.Where(t => t.LoanID == loan.LoanID).ToList();
+                foreach (var t in loanTransactions)
+                {
+                    db.DEPOSIT_TRANSACTION.Remove(t);
+                }
+                db.SaveChanges();
+
+                // 3. delete the loan itself
                 db.LOANs.Remove(loan);
                 db.SaveChanges();
             }

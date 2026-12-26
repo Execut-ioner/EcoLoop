@@ -649,7 +649,6 @@ warning 6002: The table/view 'EcoLoopDB.dbo.OVERDUE_LOANS' does not have a prima
         </EntityType>
         <Association Name="FK__APP_USER__Busine__1332DBDC">
           <End Role="PARTNER_BUSINESS" Type="Self.PARTNER_BUSINESS" Multiplicity="0..1">
-            <OnDelete Action="Cascade" />
           </End>
           <End Role="APP_USER" Type="Self.APP_USER" Multiplicity="*" />
           <ReferentialConstraint>
@@ -663,7 +662,6 @@ warning 6002: The table/view 'EcoLoopDB.dbo.OVERDUE_LOANS' does not have a prima
         </Association>
         <Association Name="FK__CLEANING___Conta__0B91BA14">
           <End Role="CONTAINER" Type="Self.CONTAINER" Multiplicity="1">
-            <OnDelete Action="Cascade" />
           </End>
           <End Role="CLEANING_CYCLE" Type="Self.CLEANING_CYCLE" Multiplicity="*" />
           <ReferentialConstraint>
@@ -677,7 +675,6 @@ warning 6002: The table/view 'EcoLoopDB.dbo.OVERDUE_LOANS' does not have a prima
         </Association>
         <Association Name="FK__CLEANING___Facil__0C85DE4D">
           <End Role="WASHING_FACILITY" Type="Self.WASHING_FACILITY" Multiplicity="1">
-            <OnDelete Action="Cascade" />
           </End>
           <End Role="CLEANING_CYCLE" Type="Self.CLEANING_CYCLE" Multiplicity="*" />
           <ReferentialConstraint>
@@ -703,7 +700,6 @@ warning 6002: The table/view 'EcoLoopDB.dbo.OVERDUE_LOANS' does not have a prima
         </Association>
         <Association Name="FK__CUP__ContainerID__6477ECF3">
           <End Role="CONTAINER" Type="Self.CONTAINER" Multiplicity="1">
-            <OnDelete Action="Cascade" />
           </End>
           <End Role="CUP" Type="Self.CUP" Multiplicity="0..1" />
           <ReferentialConstraint>
@@ -717,7 +713,6 @@ warning 6002: The table/view 'EcoLoopDB.dbo.OVERDUE_LOANS' does not have a prima
         </Association>
         <Association Name="FK__FOOD_BOX__Contai__6B24EA82">
           <End Role="CONTAINER" Type="Self.CONTAINER" Multiplicity="1">
-            <OnDelete Action="Cascade" />
           </End>
           <End Role="FOOD_BOX" Type="Self.FOOD_BOX" Multiplicity="0..1" />
           <ReferentialConstraint>
@@ -731,7 +726,6 @@ warning 6002: The table/view 'EcoLoopDB.dbo.OVERDUE_LOANS' does not have a prima
         </Association>
         <Association Name="FK__LOAN__ContainerI__74AE54BC">
           <End Role="CONTAINER" Type="Self.CONTAINER" Multiplicity="1">
-            <OnDelete Action="Cascade" />
           </End>
           <End Role="LOAN" Type="Self.LOAN" Multiplicity="*" />
           <ReferentialConstraint>
@@ -757,7 +751,6 @@ warning 6002: The table/view 'EcoLoopDB.dbo.OVERDUE_LOANS' does not have a prima
         </Association>
         <Association Name="FK__LOAN__CustomerID__73BA3083">
           <End Role="CUSTOMER" Type="Self.CUSTOMER" Multiplicity="1">
-            <OnDelete Action="Cascade" />
           </End>
           <End Role="LOAN" Type="Self.LOAN" Multiplicity="*" />
           <ReferentialConstraint>
@@ -771,7 +764,6 @@ warning 6002: The table/view 'EcoLoopDB.dbo.OVERDUE_LOANS' does not have a prima
         </Association>
         <Association Name="FK__DEPOSIT_T__LoanI__02084FDA">
           <End Role="LOAN" Type="Self.LOAN" Multiplicity="0..1">
-            <OnDelete Action="Cascade" />
           </End>
           <End Role="DEPOSIT_TRANSACTION" Type="Self.DEPOSIT_TRANSACTION" Multiplicity="*" />
           <ReferentialConstraint>

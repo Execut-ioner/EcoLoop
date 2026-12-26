@@ -2,7 +2,7 @@
     Containers page (function F4 of our proposal).
     A container is a cup or a food box (specialization): the common columns are in the CONTAINER table,
     the special columns are in the CUP or FOOD_BOX table. This page saves both rows together.
-    Deleting a container also deletes its loans and cleaning cycles (ON DELETE CASCADE, C8).
+    Deleting a container also deletes its loans, deposit transactions, cleaning cycles, and subclass details in one transaction (C8).
 
     @page        : the address of the page (/containers)
     @rendermode  : InteractiveServer = the buttons run the C# code below without reloading the page
@@ -462,29 +462,68 @@
         }
     }
 
-    // C8: the loans, cleaning cycles and CUP / FOOD_BOX row of the container
-    // are deleted by ON DELETE CASCADE.
+    // C8: no ON DELETE CASCADE in the database; delete related rows in one transaction
+    // (deposit transactions -> loans, cleaning cycles, CUP/FOOD_BOX -> container).
     private async Task Delete(CONTAINER c)
     {
         // ask "are you sure?" with the confirm box of the browser (a JavaScript function); if the answer is no, stop
         bool ok = await JS.InvokeAsync<bool>("confirm",
-            $"Delete container #{c.ContainerID}? Its loans, cleaning cycles and {c.ContainerType} details will also be deleted.");
+            $"Delete container #{c.ContainerID}? Its loans, deposit transactions, cleaning cycles and {c.ContainerType} details will also be deleted.");
         if (!ok) return;
 
         try
         {
             // open the database connection (EF context); it is closed when the method ends
             using var db = new EcoLoopDBEntities();
-            // find the row by its primary key
+            // start a transaction: the changes below are saved all together, or none of them is saved
+            using var transaction = db.Database.BeginTransaction();
+
+            // 1. delete deposit transactions of the container's loans
+            var containerLoans = db.LOANs.Where(l => l.ContainerID == c.ContainerID).ToList();
+            foreach (var loan in containerLoans)
+            {
+                var loanTransactions = db.DEPOSIT_TRANSACTION.Where(t => t.LoanID == loan.LoanID).ToList();
+                foreach (var t in loanTransactions)
+                {
+                    db.DEPOSIT_TRANSACTION.Remove(t);
+                }
+            }
+            db.SaveChanges();
+
+            // 2. delete the container's loans, cleaning cycles, and CUP / FOOD_BOX row
+            foreach (var loan in containerLoans)
+            {
+                db.LOANs.Remove(loan);
+            }
+            var cycles = db.CLEANING_CYCLE.Where(cc => cc.ContainerID == c.ContainerID).ToList();
+            foreach (var cc in cycles)
+            {
+                db.CLEANING_CYCLE.Remove(cc);
+            }
+            var cup = db.CUPs.Find(c.ContainerID);
+            if (cup != null)
+            {
+                db.CUPs.Remove(cup);
+            }
+            var foodBox = db.FOOD_BOX.Find(c.ContainerID);
+            if (foodBox != null)
+            {
+                db.FOOD_BOX.Remove(foodBox);
+            }
+            db.SaveChanges();
+
+            // 3. delete the container itself
             var item = db.CONTAINERs.Find(c.ContainerID);
             if (item != null)
             {
-                // DELETE: Remove marks the row, SaveChanges deletes it from the database
                 db.CONTAINERs.Remove(item);
                 db.SaveChanges();
-                ShowInfo("Container deleted successfully.");
-                LoadList();
             }
+
+            // no error happened: make all the changes permanent
+            transaction.Commit();
+            ShowInfo("Container and related records deleted successfully.");
+            LoadList();
         }
         catch (Exception ex)
         {

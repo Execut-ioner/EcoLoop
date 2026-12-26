@@ -21,17 +21,31 @@
 USE EcoLoopDB;
 GO
 
--- 1. PARTNER BUSINESSES (BusinessID 1-4)
+-- 1. PARTNER BUSINESSES (BusinessID 1-10)
 INSERT INTO PARTNER_BUSINESS (Name, Type, Address, District, ContactPhone, JoinDate) VALUES
 (N'Green Bean Cafe', 'cafe', N'Tunalı Hilmi Cad. No:42', N'Çankaya', '03125550101', '2026-05-04'),
 (N'Anadolu Lokantası', 'restaurant', N'Atatürk Bulvarı No:88', N'Kızılay', '03125550102', '2026-05-11'),
 (N'Campus Canteen', 'canteen', N'Ziya Gökalp Cad. No:30', N'Kolej', '03125550103', '2026-05-18'),
-(N'Bahçeli Coffee Corner', 'cafe', N'7. Cadde No:21', N'Bahçelievler', '03125550104', '2026-06-01');
+(N'Bahçeli Coffee Corner', 'cafe', N'7. Cadde No:21', N'Bahçelievler', '03125550104', '2026-06-01'),
+(N'Çayyolu Roastery', 'cafe', N'Park Caddesi No:14', N'Çayyolu', '03125550105', '2026-06-05'),
+(N'Bilkent Bistro', 'restaurant', N'Üniversiteler Mah. 1597. Cad. No:9', N'Çankaya', '03125550106', '2026-06-08'),
+(N'Engineering Faculty Canteen', 'canteen', N'TED Üniversitesi A Blok Zemin Kat', N'Kolej', '03125550107', '2026-06-12'),
+(N'Tunalı Sofrası', 'restaurant', N'Bestekar Sok. No:55', N'Çankaya', '03125550108', '2026-06-15'),
+(N'Ayrancı Espresso Lab', 'cafe', N'Hoşdere Cad. No:112', N'Çankaya', '03125550109', '2026-06-19'),
+(N'Eryaman Tech Canteen', 'canteen', N'Dumlupınar 30 Ağustos Cad. No:18', N'Etimesgut', '03125550110', '2026-06-22');
 
--- WASHING FACILITIES (FacilityID 1-2)
+-- WASHING FACILITIES (FacilityID 1-10)
 INSERT INTO WASHING_FACILITY (Name, Address, DailyCapacity, HygieneCertificateNo) VALUES
 (N'EcoWash Ostim', N'Ostim OSB 1234. Sok. No:5, Yenimahalle', 800, 'HYG-2026-0141'),
-(N'CleanCycle Etimesgut', N'Etimesgut Sanayi Sitesi No:17', 500, 'HYG-2026-0287');
+(N'CleanCycle Etimesgut', N'Etimesgut Sanayi Sitesi No:17', 500, 'HYG-2026-0287'),
+(N'GreenSteam Sincan', N'Sincan OSB 4. Cad. No:22', 650, 'HYG-2026-0312'),
+(N'PureLoop Çankaya', N'Balgat Ziyabey Cad. No:48', 450, 'HYG-2026-0355'),
+(N'AquaSteril Yenimahalle', N'İvedik OSB 1468. Cad. No:31', 900, 'HYG-2026-0409'),
+(N'FreshBox Gölbaşı', N'Gölbaşı Sanayi Bulvarı No:12', 550, 'HYG-2026-0442'),
+(N'HygieneHub Mamak', N'Mamak Natoyolu Cad. No:76', 600, 'HYG-2026-0488'),
+(N'ZeroWaste Wash Pursaklar', N'Pursaklar Protokol Yolu No:19', 700, 'HYG-2026-0521'),
+(N'SafeRinse Keçiören', N'Keçiören Kızlarpınarı Cad. No:64', 480, 'HYG-2026-0564'),
+(N'LoopSanitize Altındağ', N'Siteler Demirhendek Cad. No:95', 750, 'HYG-2026-0603');
 
 -- CUSTOMERS (CustomerID 1-12)
 INSERT INTO CUSTOMER (FirstName, LastName, Email, Phone, RegistrationDate) VALUES
@@ -314,12 +328,19 @@ FROM LOAN
 WHERE Status = 'returned';
 GO
 
--- 7. APPLICATION USERS
+-- 7. APPLICATION USERS (UserID 1-10)
 -- Passwords are saved only as a SHA-256 hash (demo passwords: admin123, staff123).
 INSERT INTO APP_USER (Username, PasswordHash, FullName, Role, BusinessID) VALUES
-('admin',           CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'admin123'), 2), N'EcoLoop Admin', 'admin', NULL),
-('greenbean.staff', CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'staff123'), 2), N'Ali Vural',     'staff', 1),
-('canteen.staff',   CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'staff123'), 2), N'Gizem Tan',     'staff', 3);
+('admin',           CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'admin123'), 2), N'EcoLoop Admin',   'admin', NULL),
+('greenbean.staff', CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'staff123'), 2), N'Ali Vural',       'staff', 1),
+('canteen.staff',   CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'staff123'), 2), N'Gizem Tan',       'staff', 3),
+('ops.admin',       CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'admin123'), 2), N'Mert Karaca',     'admin', NULL),
+('anadolu.staff',   CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'staff123'), 2), N'Selma Kılıç',     'staff', 2),
+('bahceli.staff',   CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'staff123'), 2), N'Oğuzhan Eren',    'staff', 4),
+('cayyolu.staff',   CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'staff123'), 2), N'Buse Aksoy',      'staff', 5),
+('bilkent.staff',   CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'staff123'), 2), N'Kaan Yalçın',     'staff', 6),
+('engcanteen.staff',CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'staff123'), 2), N'Derya Kurt',      'staff', 7),
+('tunali.staff',    CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', 'staff123'), 2), N'Emirhan Öz',      'staff', 8);
 GO
 
 -- quick check

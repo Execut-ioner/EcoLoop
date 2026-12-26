@@ -295,15 +295,13 @@
         };
     }
 
-    // C8: delete a business that has loans and containers.
-    // LOAN has two foreign keys to PARTNER_BUSINESS, so SQL Server does not allow
-    // CASCADE there. We do it ourselves in one transaction.
-    // The staff users (APP_USER) of the business are deleted by CASCADE.
+    // C8: no ON DELETE CASCADE in the database; handle all related rows in one transaction
+    // (containers -> washing, loan deposit transactions -> loans -> staff users -> business).
     private async Task Delete(PARTNER_BUSINESS b)
     {
         // ask "are you sure?" with the confirm box of the browser (a JavaScript function); if the answer is no, stop
         bool ok = await JS.InvokeAsync<bool>("confirm",
-            $"Delete {b.Name}? Its loans and staff accounts will also be deleted, and its containers will be sent to washing.");
+            $"Delete {b.Name}? Its loans, related deposit transactions and staff accounts will also be deleted, and its containers will be sent to washing.");
         if (!ok) return;
 
         try
@@ -322,32 +320,50 @@
                 container.ModifiedAt = DateTime.Now;
             }
 
-            // 2. delete the loans of this business (issued or returned here);
-            //    the deposit transactions of these loans are deleted by ON DELETE CASCADE
+            // 2. delete deposit transactions of the business's loans, and send any active containers to washing
             var loans = db.LOANs
                 .Where(l => l.IssueBusinessID == b.BusinessID || l.ReturnBusinessID == b.BusinessID)
                 .ToList();
             foreach (var loan in loans)
             {
-                // a container that is still with the customer also goes to washing
                 if (loan.Status == "open" || loan.Status == "overdue")
                 {
                     var container = db.CONTAINERs.Find(loan.ContainerID);
-                    container.Status = "in washing";
-                    container.BusinessID = null;
-                    container.ModifiedAt = DateTime.Now;
+                    if (container != null)
+                    {
+                        container.Status = "in washing";
+                        container.BusinessID = null;
+                        container.ModifiedAt = DateTime.Now;
+                    }
                 }
-                // DELETE: Remove marks the row, SaveChanges deletes it from the database
-                db.LOANs.Remove(loan);
+
+                var loanTransactions = db.DEPOSIT_TRANSACTION.Where(t => t.LoanID == loan.LoanID).ToList();
+                foreach (var t in loanTransactions)
+                {
+                    db.DEPOSIT_TRANSACTION.Remove(t);
+                }
             }
-            // SaveChanges writes the changes to the database
             db.SaveChanges();
 
-            // 3. delete the business
-            var business = db.PARTNER_BUSINESS.Find(b.BusinessID);
-            // DELETE: Remove marks the row, SaveChanges deletes it from the database
-            db.PARTNER_BUSINESS.Remove(business);
+            // 3. delete the loans and staff accounts (APP_USER) of this business
+            foreach (var loan in loans)
+            {
+                db.LOANs.Remove(loan);
+            }
+            var staffUsers = db.APP_USER.Where(u => u.BusinessID == b.BusinessID).ToList();
+            foreach (var u in staffUsers)
+            {
+                db.APP_USER.Remove(u);
+            }
             db.SaveChanges();
+
+            // 4. delete the business itself
+            var business = db.PARTNER_BUSINESS.Find(b.BusinessID);
+            if (business != null)
+            {
+                db.PARTNER_BUSINESS.Remove(business);
+                db.SaveChanges();
+            }
 
             // no error happened: make all the changes permanent
             transaction.Commit();
